@@ -2,6 +2,12 @@
 
 ## Version 1.0
 
+### Build 9 (12.12.2026)
+
+#### Neu
+- Fernbedienung: Assistent „Tasten verknüpfen“ – je Taste ein Skript starten oder eine Variable ändern (Boolean umschalten/ein/aus, Zahl setzen oder schrittweise hoch/runter mit Grenzen, Text setzen). Gilt sofort, Variablen mit Aktion werden über die Aktion geschaltet, Ziele als Referenz angemeldet.
+- Tastenliste mit Spalte „Verknüpfung“.
+
 ### Build 8 (12.12.2026)
 
 #### Behoben

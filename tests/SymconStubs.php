@@ -199,6 +199,16 @@ function RequestAction(int $id, $value): bool
     }
     return _stub_setvalue($id, $value);
 }
+function HasAction(int $id): bool { return (Stub::$objects[$id]['action'] ?? 0) > 0; }
+function IPS_ScriptExists(int $id): bool { return (Stub::$objects[$id]['type'] ?? '') === 'script'; }
+/** Gestartete Skripte: $GLOBALS['stub_scripts_run'][] = [ID, Parameter] */
+function IPS_RunScriptEx(int $id, array $params): bool { $GLOBALS['stub_scripts_run'][] = [$id, $params]; return true; }
+function Stub_CreateScript(string $name = 'Testskript'): int
+{
+    $id = Stub::NewID();
+    Stub::$objects[$id] = ['type' => 'script', 'parent' => 0, 'ident' => '', 'name' => $name];
+    return $id;
+}
 function IPS_RequestAction(int $id, string $ident, $value): bool { Stub::$instances[$id]->RequestAction($ident, $value); return true; }
 
 /** Freie Testvariable anlegen (z. B. als Quelle/Ziel für Properties) */
@@ -287,6 +297,8 @@ class IPSModule
 
     // Test-Helfer
     public function __props(): array { return $this->props; }
+    public function __attrs(): array { return $this->attrs; }
+    public function __references(): array { return $this->GetReferenceList(); }
     public function __setProp(string $n, $v): void { $this->props[$n] = $v; }
     public function __timers(): array { return $this->timers; }
     public function __formFields(): array { return $this->formFields; }

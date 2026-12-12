@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 8)
+Aktuelle Version: 1.0 (Build 9)
 
 ## Voraussetzungen
 
@@ -56,6 +56,21 @@ In der Fernbedienung öffnet **„Tasten anlernen“** einen Assistenten:
 Hält man die Taste gedrückt, wird nur der erste Teil des Signals gespeichert – so wie beim Anlernen in der Weboberfläche. Für das Anlernen schaltet der Controller im Gerät die Meldung von Rohsignalen ein, falls sie aus ist (steht dann im Meldungsfenster).
 
 Eine **neue, leere Fernbedienung** (z. B. für eine alte Fernbedienung, die als Szenen-Fernbedienung dienen soll) legt der Konfigurator mit **„Neue Fernbedienung“** an. Danach in der Liste die Instanz erstellen und dort die Tasten anlernen.
+
+## Tasten verknüpfen
+
+Damit eine Taste direkt etwas auslöst, braucht es kein Ereignis: **„Tasten verknüpfen“** in der Fernbedienung öffnet einen Assistenten.
+
+1. **Taste** wählen – vorgewählt ist die nächste nach der zuletzt verknüpften.
+2. **Was soll passieren?** – Variable ändern oder Skript starten (bei einer bestehenden Verknüpfung auch „Verknüpfung entfernen“).
+3. **Skript:** Skript wählen – fertig. Das Skript bekommt in `$_IPS` die Werte `REMOTE` (Name der Fernbedienung), `KEY` (Name der Taste), `CODE` (Code-ID) und `INSTANCE` (ID der Fernbedienungs-Instanz).
+4. **Variable:** Variable wählen, dann je nach Typ:
+   - Boolean (z. B. Licht): Umschalten, Einschalten oder Ausschalten
+   - Integer/Float (z. B. Dimmer, Szene): Wert setzen, schrittweise hoch oder runter – mit Unter- und Obergrenze
+   - String: Text setzen
+5. **„Weiter“** verknüpft die nächste Taste, **„Fertig“** beendet.
+
+Die Verknüpfung gilt sofort (kein „Änderungen übernehmen“) und steht in der Liste „Tasten mit Variable“ in der Spalte „Verknüpfung“. Hat die Ziel-Variable eine Aktion (z. B. ein KNX-Licht), schaltet das Modul über die Aktion – das Gerät schaltet also wirklich. Ziele werden als Referenz angemeldet: Symcon warnt, bevor ein verknüpftes Skript oder eine verknüpfte Variable gelöscht wird. Fehlt ein Ziel, steht beim Drücken eine Warnung im Meldungsfenster. Die Tasten-Variable wird weiterhin bei jedem Druck aktualisiert, eigene Ereignisse funktionieren also weiter.
 
 ## Tasten senden
 

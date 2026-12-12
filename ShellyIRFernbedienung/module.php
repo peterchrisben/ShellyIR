@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../libs/ShellyIRCommon.php';
+require_once __DIR__ . '/../libs/ShellyIRLinks.php';
 
 /*
  * ShellyIR Fernbedienung – eine im Shelly IR Controller gespeicherte Fernbedienung mit ihren Tasten
@@ -14,11 +15,13 @@ require_once __DIR__ . '/../libs/ShellyIRCommon.php';
  */
 class ShellyIRFernbedienung extends IPSModule
 {
+    use ShellyIRLinks;
+
     private const STATUS_NOT_IN_DEVICE = 201;
     private const KEY_PREFIX = 'Key';
     private const POSITION_FIRST_KEY = 10;
-    private const SENT_ECHO_SECONDS = 3;
-    private const LEARN_SECONDS = 15;      // Anlernen: so lange wird nach „Weiter“ auf die Taste gewartet   // so lange gilt die Meldung „gesendet“ des Geräts als Echo des eigenen Sendens
+    private const SENT_ECHO_SECONDS = 3;   // so lange gilt die Meldung „gesendet“ des Geräts als Echo des eigenen Sendens
+    private const LEARN_SECONDS = 15;      // Anlernen: so lange wird nach „Weiter“ auf die Taste gewartet
 
     public function Create()
     {
@@ -31,6 +34,8 @@ class ShellyIRFernbedienung extends IPSModule
 
         // Zuletzt bekannte Fernbedienung und Tasten (auch ohne Verbindung zum Controller verfügbar)
         $this->RegisterAttributeString('Remote', '{}');
+        // Verknüpfungen je Taste (Assistent „Tasten verknüpfen“) – gelten sofort, ohne „Änderungen übernehmen“
+        $this->RegisterAttributeString('Links', '{}');
 
         // Fernbedienung nachladen, sobald der Controller verbunden bzw. aktiv ist (eigener Thread, nicht aus MessageSink)
         $this->RegisterTimer('Load', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'LoadRemote\', 0);');
@@ -47,6 +52,7 @@ class ShellyIRFernbedienung extends IPSModule
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $this->WatchParentStatus();
+        $this->SyncLinkReferences();
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
         }
@@ -321,6 +327,7 @@ class ShellyIRFernbedienung extends IPSModule
             $this->SetValue($ident, 1);   // jeder Druck aktualisiert – auch dieselbe Taste mehrmals hintereinander
         }
         $this->SetValue('LastKey', $name);
+        $this->RunLink($code);
     }
 
     // ------------------------------------------------------------- Senden
@@ -510,6 +517,7 @@ class ShellyIRFernbedienung extends IPSModule
                 'Function' => (string) $key['function'],
                 'Protocol' => (string) $key['protocol'],
                 'Code'     => (int) $code,
+                'Link'     => isset($this->Links()[(string) $code]) ? $this->LinkText($this->Links()[(string) $code]) : '',
                 'Archive'  => $variable && $this->IsArchived($variable) ? $this->Translate('archived – is kept') : ''
             ];
         }

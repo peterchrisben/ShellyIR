@@ -674,6 +674,80 @@ $inv = json_decode(Stub::$instances[$ctl]->ForwardData(json_encode(['Function' =
 check('Neue Fernbedienung im Gerät und in der Liste', in_array('Alte Fernbedienung', array_column($inv['devices'], 'name'), true));
 check('Leerer Name abgelehnt', SIRK_AddRemote($cfg, ' ') === false);
 
+echo "12e Tasten verknüpfen\n";
+class ActionDevice extends IPSModule
+{
+    public array $requested = [];
+
+    public function RequestAction($Ident, $Value)
+    {
+        $this->requested[] = $Value;
+    }
+}
+$codes = array_map('intval', array_keys(json_decode(Stub::$instances[$remote]->__attrs()['Remote'], true)['keys']));
+[$kA, $kB, $kC, $kD] = $codes;
+$tsL = 100;
+$press = function (int $code) use ($ctl, &$tsL) {
+    $tsL++;
+    $from = count(Stub::$instances[$ctl]->sentToChildren);
+    feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ircode:' . $code . '","id":' . $code . ',"event":"receive","hold":false,"ts":' . $tsL . '}]}}'));
+    route($ctl, $from);
+};
+$items = json_decode(SIRF_WizardLinkKeyItems($remote), true);
+check('Seite „Taste“: Auswahl mit allen Tasten', $items[1]['name'] === 'LinkKey' && count($items[1]['options']) === count($codes) && $items[1]['value'] === $kA);
+check('Ungültige Taste → Meldung', SIRF_WizardLinkCheckKey($remote, 999) !== '' && SIRF_WizardLinkCheckKey($remote, $kA) === '');
+$items = json_decode(SIRF_WizardLinkKindItems($remote, $kA), true);
+check('Ohne Verknüpfung: kein „Entfernen“', count(end($items)['options']) === 2 && end($items)['value'] === 'variable');
+$wf = json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'][1]['popup'];
+check('Assistent: Seiten key/kind/script/variable/how/done, „Fertig“', array_column($wf['pages'], 'name') === ['key', 'kind', 'script', 'variable', 'how', 'done'] && $wf['closeCaption'] === 'Done');
+// Boolean umschalten (ohne Aktion → SetValue)
+$light = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Licht Wohnzimmer');
+$how = json_decode(SIRF_WizardLinkHowItems($remote, $kA, $light), true);
+check('Boolean: Umschalten/Ein/Aus, keine Zahlenfelder', array_column($how[1]['options'], 'value') === ['toggle', 'on', 'off'] && $how[3]['items'][0]['visible'] === false);
+check('Speichern Boolean', SIRF_WizardLinkSaveVariable($remote, $kA, $light, 'toggle', 0, 0, 0, '') === '');
+check('Gilt sofort, Ziel als Referenz', in_array($light, Stub::$instances[$remote]->__references(), true));
+check('Seite „Gespeichert“ nennt die Verknüpfung', str_contains(json_decode(SIRF_WizardLinkDoneItems($remote), true)[0]['caption'], 'Licht Wohnzimmer'));
+check('Tastenliste im offenen Formular zeigt die Verknüpfung', str_contains(Stub::$instances[$remote]->__formFields()['KeySelection']['values'] ?? '', 'Licht Wohnzimmer'));
+$press($kA);
+check('Taste → Licht an', GetValue($light) === true);
+$press($kA);
+check('Taste → Licht aus', GetValue($light) === false);
+$items = json_decode(SIRF_WizardLinkKeyItems($remote), true);
+check('Nächste Taste vorgewählt', $items[1]['value'] === $kB);
+// Integer schrittweise hoch, begrenzt
+$dim = Stub_CreateVariable(VARIABLETYPE_INTEGER, 50, 'Dimmer');
+check('Untergrenze über Obergrenze → Meldung', SIRF_WizardLinkSaveVariable($remote, $kB, $dim, 'up', 10, 60, 50, '') !== '');
+check('Schritt 0 → Meldung', SIRF_WizardLinkSaveVariable($remote, $kB, $dim, 'up', 0, 0, 55, '') !== '');
+check('Speichern Integer hoch', SIRF_WizardLinkSaveVariable($remote, $kB, $dim, 'up', 10, 0, 55, '') === '');
+$press($kB);
+check('Hoch um 10, höchstens 55', GetValue($dim) === 55);
+$how = json_decode(SIRF_WizardLinkHowItems($remote, $kB, $dim), true);
+check('Bestehende Werte vorbelegt', $how[1]['value'] === 'up' && $how[3]['items'][2]['value'] == 55);
+// Variable mit Aktion → RequestAction
+$dev = Stub::CreateInstance('ActionDevice');
+$knx = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'KNX Licht', $dev);
+SIRF_WizardLinkSaveVariable($remote, $kC, $knx, 'on', 0, 0, 0, '');
+$press($kC);
+check('Mit Aktion: Gerät geschaltet (RequestAction)', Stub::$instances[$dev]->requested === [true]);
+// Skript
+$script = Stub_CreateScript('Kino');
+check('Kein Skript → Meldung', SIRF_WizardLinkSaveScript($remote, $kD, 0) !== '');
+SIRF_WizardLinkSaveScript($remote, $kD, $script);
+$GLOBALS['stub_scripts_run'] = [];
+$press($kD);
+$run = $GLOBALS['stub_scripts_run'][0] ?? null;
+check('Skript gestartet mit Taste und Fernbedienung', $run !== null && $run[0] === $script && $run[1]['CODE'] === $kD && $run[1]['REMOTE'] === 'Waipu TV remote' && $run[1]['INSTANCE'] === $remote);
+check('Taste-Variable wird trotzdem aktualisiert', IPS_GetVariable(varByIdent($remote, 'Key' . $kD)['id'])['VariableUpdated'] > 0);
+// Entfernen
+$items = json_decode(SIRF_WizardLinkKindItems($remote, $kA), true);
+check('Mit Verknüpfung: „Bisher“ und „Entfernen“', count(end($items)['options']) === 3 && str_contains($items[0]['caption'], 'Licht Wohnzimmer'));
+check('Entfernen', SIRF_WizardLinkKind($remote, $kA, 'remove') === '' && !isset(json_decode(Stub::$instances[$remote]->__attrs()['Links'], true)[(string) $kA]));
+check('Referenz abgemeldet', !in_array($light, Stub::$instances[$remote]->__references(), true) && in_array($dim, Stub::$instances[$remote]->__references(), true));
+// Ziel gelöscht → Warnung, kein Abbruch
+unset(Stub::$objects[$dim]);
+$press($kB);
+check('Fehlendes Ziel: Warnung im Log', (bool) preg_grep('/WARNING.*(Dimmer|' . $dim . ')/', array_slice(Stub::$log, -5)) || (bool) preg_grep('/WARNING.*' . $dim . '/', Stub::$log));
+
 echo "12c Einrichtungsassistent\n";
 $new = Stub::CreateInstance('TestController', []);
 $form = json_decode(Stub::Call($new, 'GetConfigurationForm'), true);

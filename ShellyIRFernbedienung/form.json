@@ -43,7 +43,7 @@
             {
               "caption": "Function",
               "name": "Function",
-              "width": "140px"
+              "width": "120px"
             },
             {
               "caption": "Code",
@@ -55,6 +55,11 @@
               "name": "Code",
               "width": "60px",
               "save": true
+            },
+            {
+              "caption": "Link",
+              "name": "Link",
+              "width": "300px"
             },
             {
               "caption": "Archive",
@@ -119,6 +124,58 @@
             "caption": "Stored",
             "items": "return json_decode(SIRF_WizardStoredItems($id), true);",
             "nextPage": "press"
+          }
+        ]
+      }
+    },
+    {
+      "type": "PopupButton",
+      "name": "LinkWizard",
+      "caption": "Link keys",
+      "popup": {
+        "caption": "Link keys",
+        "closeCaption": "Done",
+        "pages": [
+          {
+            "name": "key",
+            "caption": "Key",
+            "items": "return json_decode(SIRF_WizardLinkKeyItems($id), true);",
+            "validate": "return SIRF_WizardLinkCheckKey($id, $LinkKey ?? 0);",
+            "nextPage": "kind"
+          },
+          {
+            "name": "kind",
+            "caption": "What should happen?",
+            "items": "return json_decode(SIRF_WizardLinkKindItems($id, ($LinkKey ?? 0)), true);",
+            "validate": "return SIRF_WizardLinkKind($id, $LinkKey ?? 0, $LinkKind ?? '');",
+            "nextPage": "return ($LinkKind ?? '') == 'remove' ? 'done' : ($LinkKind ?? 'variable');"
+          },
+          {
+            "name": "script",
+            "caption": "Script",
+            "items": "return json_decode(SIRF_WizardLinkScriptItems($id, ($LinkKey ?? 0)), true);",
+            "validate": "return SIRF_WizardLinkSaveScript($id, $LinkKey ?? 0, $LinkScript ?? 0);",
+            "nextPage": "done"
+          },
+          {
+            "name": "variable",
+            "caption": "Variable",
+            "items": "return json_decode(SIRF_WizardLinkVariableItems($id, ($LinkKey ?? 0)), true);",
+            "validate": "return SIRF_WizardLinkCheckVariable($id, $LinkVariable ?? 0);",
+            "nextPage": "how"
+          },
+          {
+            "name": "how",
+            "caption": "How",
+            "items": "return json_decode(SIRF_WizardLinkHowItems($id, ($LinkKey ?? 0), ($LinkVariable ?? 0)), true);",
+            "validate": "return SIRF_WizardLinkSaveVariable($id, $LinkKey ?? 0, $LinkVariable ?? 0, $LinkMode ?? '', $LinkValue ?? 0, $LinkMin ?? 0, $LinkMax ?? 0, $LinkText ?? '');",
+            "nextPage": "done"
+          },
+          {
+            "name": "done",
+            "caption": "Saved",
+            "items": "return json_decode(SIRF_WizardLinkDoneItems($id), true);",
+            "nextPage": "key"
           }
         ]
       }

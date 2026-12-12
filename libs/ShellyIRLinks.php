@@ -1,0 +1,334 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * ShellyIR – Verknüpfungen: Was beim Druck auf eine Taste direkt passieren soll (Skript starten oder Variable ändern).
+ * Autor: Peter Chrisben · Lizenz: CC BY-NC-SA 4.0
+ *
+ * Gespeichert im Attribut „Links“: {"<Code>": {"Type": "script"|"variable", "Target": ID, "Mode": …, "Value": …,
+ * "Min": …, "Max": …, "Text": …}}. Eingerichtet wird über den Assistenten „Tasten verknüpfen“; die Verknüpfung gilt
+ * sofort (kein „Änderungen übernehmen“), Ziele werden als Referenz angemeldet.
+ */
+trait ShellyIRLinks
+{
+    // Modi je Variablentyp
+    private static array $LINK_MODES = [
+        VARIABLETYPE_BOOLEAN => ['toggle', 'on', 'off'],
+        VARIABLETYPE_INTEGER => ['set', 'up', 'down'],
+        VARIABLETYPE_FLOAT   => ['set', 'up', 'down'],
+        VARIABLETYPE_STRING  => ['set']
+    ];
+
+    // ---------------------------------------------------------- Assistent
+
+    /** Seite „Taste“: Auswahl der Taste, je Taste die bestehende Verknüpfung; vorgewählt ist die nächste nach der letzten. */
+    public function WizardLinkKeyItems(): string
+    {
+        $keys = $this->Remote()['keys'] ?? [];
+        if ($keys === []) {
+            return (string) json_encode([
+                ['type' => 'Label', 'caption' => $this->Translate('This remote has no keys yet – learn keys first.')],
+                ['type' => 'Select', 'name' => 'LinkKey', 'caption' => $this->Translate('Key'), 'visible' => false, 'value' => 0, 'options' => [['caption' => '', 'value' => 0]]]
+            ]);
+        }
+        $codes = array_map('intval', array_keys($keys));
+        $last = (int) $this->GetBuffer('LinkLast');
+        $index = array_search($last, $codes, true);
+        $selected = ($index === false || !isset($codes[$index + 1])) ? $codes[0] : $codes[$index + 1];
+        $options = [];
+        foreach ($keys as $code => $key) {
+            $link = $this->Links()[(string) $code] ?? null;
+            $options[] = ['caption' => (string) $key['name'] . ($link !== null ? ' → ' . $this->LinkText($link) : ''), 'value' => (int) $code];
+        }
+        return (string) json_encode([
+            ['type' => 'Label', 'caption' => $this->Translate('Which key should do something directly when pressed?')],
+            ['type' => 'Select', 'name' => 'LinkKey', 'caption' => $this->Translate('Key'), 'width' => '100%', 'value' => $selected, 'options' => $options]
+        ]);
+    }
+
+    public function WizardLinkCheckKey(int $Key): string
+    {
+        return isset($this->Remote()['keys'][(string) $Key]) ? '' : $this->Translate('Please choose a key.');
+    }
+
+    /** Seite „Was soll passieren?“ – vorgewählt ist die bestehende Art der Verknüpfung. */
+    public function WizardLinkKindItems(int $Key): string
+    {
+        $link = $this->Links()[(string) $Key] ?? null;
+        $options = [
+            ['caption' => $this->Translate('Change a variable (e.g. switch light, set scene)'), 'value' => 'variable'],
+            ['caption' => $this->Translate('Run a script'), 'value' => 'script']
+        ];
+        $items = [];
+        if ($link !== null) {
+            $items[] = ['type' => 'Label', 'caption' => $this->T('Currently: %s', $this->LinkText($link))];
+            $options[] = ['caption' => $this->Translate('Remove the link'), 'value' => 'remove'];
+        }
+        $items[] = ['type' => 'RadioButtonGroup', 'name' => 'LinkKind', 'caption' => $this->T('What should „%s“ do?', $this->KeyName($Key)),
+            'width' => '100%', 'value' => $link['Type'] ?? 'variable', 'options' => $options];
+        return (string) json_encode($items);
+    }
+
+    /** „Verknüpfung entfernen“ wird sofort ausgeführt; sonst nur prüfen. */
+    public function WizardLinkKind(int $Key, string $Kind): string
+    {
+        if ($Kind !== 'remove') {
+            return in_array($Kind, ['variable', 'script'], true) ? '' : $this->Translate('Please choose what should happen.');
+        }
+        $links = $this->Links();
+        unset($links[(string) $Key]);
+        $this->SaveLinks($links, $Key, $this->T('The link of „%s“ is removed.', $this->KeyName($Key)));
+        return '';
+    }
+
+    public function WizardLinkScriptItems(int $Key): string
+    {
+        $link = $this->Links()[(string) $Key] ?? [];
+        return (string) json_encode([
+            ['type' => 'Label', 'caption' => $this->Translate('The script receives REMOTE, KEY, CODE and INSTANCE in $_IPS.')],
+            ['type' => 'SelectScript', 'name' => 'LinkScript', 'caption' => $this->Translate('Script'), 'width' => '100%',
+                'value' => ($link['Type'] ?? '') === 'script' ? (int) $link['Target'] : 0]
+        ]);
+    }
+
+    public function WizardLinkSaveScript(int $Key, int $Script): string
+    {
+        if (!IPS_ScriptExists($Script)) {
+            return $this->Translate('Please choose a script.');
+        }
+        $link = ['Type' => 'script', 'Target' => $Script];
+        $links = $this->Links();
+        $links[(string) $Key] = $link;
+        $this->SaveLinks($links, $Key, $this->T('„%s“ → %s', $this->KeyName($Key), $this->LinkText($link)));
+        return '';
+    }
+
+    public function WizardLinkVariableItems(int $Key): string
+    {
+        $link = $this->Links()[(string) $Key] ?? [];
+        return (string) json_encode([
+            ['type' => 'Label', 'caption' => $this->Translate('If the variable has an action (e.g. a KNX light), the device is switched.')],
+            ['type' => 'SelectVariable', 'name' => 'LinkVariable', 'caption' => $this->Translate('Variable'), 'width' => '100%',
+                'value' => ($link['Type'] ?? '') === 'variable' ? (int) $link['Target'] : 0]
+        ]);
+    }
+
+    public function WizardLinkCheckVariable(int $Variable): string
+    {
+        return IPS_VariableExists($Variable) ? '' : $this->Translate('Please choose a variable.');
+    }
+
+    /**
+     * Seite „Wie?“ – je nach Typ der Variable. Alle Felder stehen immer im Formular (nicht passende unsichtbar),
+     * damit das Speicher-Skript jedes Feld kennt.
+     */
+    public function WizardLinkHowItems(int $Key, int $Variable): string
+    {
+        $type = IPS_VariableExists($Variable) ? IPS_GetVariable($Variable)['VariableType'] : VARIABLETYPE_BOOLEAN;
+        $link = $this->Links()[(string) $Key] ?? [];
+        $same = ($link['Type'] ?? '') === 'variable' && (int) $link['Target'] === $Variable;
+        $modes = self::$LINK_MODES[$type];
+        $mode = $same && in_array($link['Mode'] ?? '', $modes, true) ? $link['Mode'] : $modes[0];
+        $number = $type === VARIABLETYPE_INTEGER || $type === VARIABLETYPE_FLOAT;
+        $digits = $type === VARIABLETYPE_FLOAT ? 2 : 0;
+        $options = [];
+        foreach ($modes as $m) {
+            $options[] = ['caption' => $this->ModeCaption($m), 'value' => $m];
+        }
+        return (string) json_encode([
+            ['type' => 'Label', 'caption' => $this->T('„%s“ → „%s“', $this->KeyName($Key), IPS_VariableExists($Variable) ? IPS_GetName($Variable) : '')],
+            ['type' => 'RadioButtonGroup', 'name' => 'LinkMode', 'caption' => $this->Translate('What should happen?'), 'width' => '100%',
+                'value' => $mode, 'options' => $options, 'visible' => $type !== VARIABLETYPE_STRING],
+            ['type' => 'Label', 'caption' => $this->Translate('Up/down: the value changes by the step, but stays within the limits.'), 'visible' => $number],
+            ['type' => 'RowLayout', 'items' => [
+                ['type' => 'NumberSpinner', 'name' => 'LinkValue', 'caption' => $this->Translate('Value or step'), 'digits' => $digits, 'width' => '180px',
+                    'value' => (float) ($same ? ($link['Value'] ?? 1) : 1), 'visible' => $number],
+                ['type' => 'NumberSpinner', 'name' => 'LinkMin', 'caption' => $this->Translate('Lower limit'), 'digits' => $digits, 'width' => '180px',
+                    'value' => (float) ($same ? ($link['Min'] ?? 0) : 0), 'visible' => $number],
+                ['type' => 'NumberSpinner', 'name' => 'LinkMax', 'caption' => $this->Translate('Upper limit'), 'digits' => $digits, 'width' => '180px',
+                    'value' => (float) ($same ? ($link['Max'] ?? 100) : 100), 'visible' => $number]
+            ]],
+            ['type' => 'ValidationTextBox', 'name' => 'LinkText', 'caption' => $this->Translate('Text'), 'width' => '100%',
+                'value' => (string) ($same ? ($link['Text'] ?? '') : ''), 'visible' => $type === VARIABLETYPE_STRING]
+        ]);
+    }
+
+    public function WizardLinkSaveVariable(int $Key, int $Variable, string $Mode, float $Value, float $Min, float $Max, string $Text): string
+    {
+        if (!IPS_VariableExists($Variable)) {
+            return $this->Translate('Please choose a variable.');
+        }
+        $type = IPS_GetVariable($Variable)['VariableType'];
+        if ($type === VARIABLETYPE_STRING) {
+            $Mode = 'set';
+        }
+        if (!in_array($Mode, self::$LINK_MODES[$type], true)) {
+            return $this->Translate('Please choose what should happen.');
+        }
+        $link = ['Type' => 'variable', 'Target' => $Variable, 'Mode' => $Mode];
+        if ($type === VARIABLETYPE_INTEGER || $type === VARIABLETYPE_FLOAT) {
+            if ($Min > $Max) {
+                return $this->Translate('The lower limit must not be above the upper limit.');
+            }
+            if ($Mode !== 'set' && $Value <= 0) {
+                return $this->Translate('The step must be greater than 0.');
+            }
+            $link += ['Value' => $Value, 'Min' => $Min, 'Max' => $Max];
+        } elseif ($type === VARIABLETYPE_STRING) {
+            $link['Text'] = $Text;
+        }
+        $links = $this->Links();
+        $links[(string) $Key] = $link;
+        $this->SaveLinks($links, $Key, $this->T('„%s“ → %s', $this->KeyName($Key), $this->LinkText($link)));
+        return '';
+    }
+
+    /** Seite „Gespeichert“ – „Weiter“ führt zur nächsten Taste. */
+    public function WizardLinkDoneItems(): string
+    {
+        return (string) json_encode([
+            ['type' => 'Label', 'caption' => $this->GetBuffer('LinkDone')],
+            ['type' => 'Label', 'caption' => $this->Translate('Click „Next“ to link another key, otherwise „Done“.')]
+        ]);
+    }
+
+    // ---------------------------------------------------------- Ausführen
+
+    /** Beim Druck auf die Taste: verknüpftes Skript starten bzw. Variable ändern. Fehler landen als Warnung im Log. */
+    private function RunLink(int $code): void
+    {
+        $link = $this->Links()[(string) $code] ?? null;
+        if ($link === null) {
+            return;
+        }
+        $target = (int) $link['Target'];
+        try {
+            if ($link['Type'] === 'script') {
+                if (!IPS_ScriptExists($target)) {
+                    throw new Exception($this->T('script %d does not exist', $target));
+                }
+                IPS_RunScriptEx($target, ['REMOTE' => $this->RemoteName(), 'KEY' => $this->KeyName($code), 'CODE' => $code, 'INSTANCE' => $this->InstanceID]);
+                $this->SendDebug('Verknüpfung', 'Skript ' . $target . ' gestartet', 0);
+                return;
+            }
+            if (!IPS_VariableExists($target)) {
+                throw new Exception($this->T('variable %d does not exist', $target));
+            }
+            $value = $this->LinkValue($link, IPS_GetVariable($target)['VariableType'], GetValue($target));
+            if (HasAction($target)) {
+                RequestAction($target, $value);
+            } else {
+                SetValue($target, $value);
+            }
+            $this->SendDebug('Verknüpfung', IPS_GetName($target) . ' (' . $target . ') = ' . json_encode($value), 0);
+        } catch (Throwable $e) {
+            $this->LogMessage($this->T('Link of key „%s“ failed: %s', $this->KeyName($code), $e->getMessage()), KL_WARNING);
+        }
+    }
+
+    /** Neuer Wert der Ziel-Variable aus Modus und aktuellem Wert. */
+    private static function LinkValue(array $link, int $type, $current)
+    {
+        $mode = (string) ($link['Mode'] ?? '');
+        switch ($type) {
+            case VARIABLETYPE_BOOLEAN:
+                return $mode === 'on' ? true : ($mode === 'off' ? false : !$current);
+            case VARIABLETYPE_STRING:
+                return (string) ($link['Text'] ?? '');
+        }
+        $value = (float) ($link['Value'] ?? 0);
+        $min = (float) ($link['Min'] ?? 0);
+        $max = (float) ($link['Max'] ?? 100);
+        $new = $mode === 'up' ? (float) $current + $value : ($mode === 'down' ? (float) $current - $value : $value);
+        $new = max($min, min($max, $new));
+        return $type === VARIABLETYPE_INTEGER ? (int) round($new) : $new;
+    }
+
+    // ---------------------------------------------------------- Hilfen
+
+    private function Links(): array
+    {
+        $links = json_decode($this->ReadAttributeString('Links'), true);
+        return is_array($links) ? $links : [];
+    }
+
+    /** Speichern, Ziele als Referenz anmelden, Text für die Seite „Gespeichert“ merken, offenes Formular nachziehen. */
+    private function SaveLinks(array $links, int $code, string $doneText): void
+    {
+        $this->WriteAttributeString('Links', (string) json_encode($links));
+        $this->SetBuffer('LinkLast', (string) $code);
+        $this->SetBuffer('LinkDone', $doneText);
+        $this->SyncLinkReferences();
+        $this->RefreshForm();
+    }
+
+    /** Ziele aller Verknüpfungen als Referenz anmelden – Symcon warnt dann beim Löschen eines Ziels. */
+    private function SyncLinkReferences(): void
+    {
+        $wanted = [];
+        foreach ($this->Links() as $link) {
+            if ((int) ($link['Target'] ?? 0) >= 10000) {
+                $wanted[(int) $link['Target']] = true;
+            }
+        }
+        foreach ($this->GetReferenceList() as $id) {
+            if (!isset($wanted[$id])) {
+                $this->UnregisterReference($id);
+            }
+        }
+        foreach (array_keys($wanted) as $id) {
+            if (!in_array($id, $this->GetReferenceList(), true)) {
+                $this->RegisterReference($id);
+            }
+        }
+    }
+
+    /** Verknüpfung als Klartext, z. B. „Licht Wohnzimmer umschalten“. */
+    private function LinkText(array $link): string
+    {
+        $target = (int) ($link['Target'] ?? 0);
+        if ($link['Type'] === 'script') {
+            return IPS_ScriptExists($target) ? $this->T('run script „%s“', IPS_GetName($target)) : $this->T('script %d is missing', $target);
+        }
+        if (!IPS_VariableExists($target)) {
+            return $this->T('variable %d is missing', $target);
+        }
+        $name = IPS_GetName($target);
+        $type = IPS_GetVariable($target)['VariableType'];
+        $digits = $type === VARIABLETYPE_FLOAT ? 2 : 0;
+        $number = fn ($v) => number_format((float) $v, $digits, ',', '');
+        switch ($link['Mode'] ?? '') {
+            case 'on':
+                return $this->T('switch „%s“ on', $name);
+            case 'off':
+                return $this->T('switch „%s“ off', $name);
+            case 'toggle':
+                return $this->T('toggle „%s“', $name);
+            case 'up':
+                return $this->T('raise „%s“ by %s (up to %s)', $name, $number($link['Value']), $number($link['Max']));
+            case 'down':
+                return $this->T('lower „%s“ by %s (down to %s)', $name, $number($link['Value']), $number($link['Min']));
+        }
+        return $type === VARIABLETYPE_STRING
+            ? $this->T('set „%s“ to „%s“', $name, (string) ($link['Text'] ?? ''))
+            : $this->T('set „%s“ to %s', $name, $number($link['Value']));
+    }
+
+    private function ModeCaption(string $mode): string
+    {
+        switch ($mode) {
+            case 'toggle':
+                return $this->Translate('Toggle');
+            case 'on':
+                return $this->Translate('Switch on');
+            case 'off':
+                return $this->Translate('Switch off');
+            case 'up':
+                return $this->Translate('Up by step');
+            case 'down':
+                return $this->Translate('Down by step');
+        }
+        return $this->Translate('Set value');
+    }
+}

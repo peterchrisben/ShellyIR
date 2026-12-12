@@ -20,10 +20,14 @@
 
 | Anlernen | Konfigurator → Neue Fernbedienung „Alte Fernbedienung“, Instanz erstellen, Tasten anlernen (kurz drücken, gehalten, bekannte Taste, nichts drücken), danach Druck auf die angelernte Taste kommt an (Build 5) | sofort | offen |
 
+| Verknüpfen | Taste → Licht umschalten (KNX-Variable mit Aktion), Taste → Dimmer schrittweise hoch/runter, Taste → Skript (Werte in $_IPS), Verknüpfung entfernen, Ziel löschen → Symcon warnt (Referenz) (Build 9) | sofort | offen |
+
 ## Ideen für die nächsten Builds
 
 
-- Langer Druck (aus dem Rohsignal nach dem Loslassen, Wiederholrahmen zählen) und Doppelklick als eigene Variablen.
+- Doppelklick als zweite Belegung (eigene Verknüpfung).
+- Langer Druck (aus dem Rohsignal nach dem Loslassen, Wiederholrahmen zählen).
+- Makros beim Senden (mehrere Tasten mit Pause).
 - Option „Rohsignale empfangen“ im Controller (setzt `raw_receive` im Gerät).
 - Unbekannte Tasten am Controller als Variable (dekodierter Code).
 - Fernbedienungs-Kachel im Stil der Weboberfläche (Layout aus `function`).

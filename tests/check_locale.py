@@ -8,6 +8,9 @@ root = Path(__file__).resolve().parent.parent
 fail = 0
 for mod in sorted(p for p in root.iterdir() if (p / 'module.json').exists()):
     src = (mod / 'module.php').read_text(encoding='utf-8')
+    # eingebundene Traits aus libs/ gehören zum Modul
+    for lib in re.findall(r"require_once __DIR__ \. '/\.\./libs/(\w+\.php)'", src):
+        src += (root / 'libs' / lib).read_text(encoding='utf-8')
     keys = set(m.group(2).replace("\\'", "'") for m in re.finditer(r"->(T|Translate)\(\s*'((?:[^'\\]|\\.)*)'", src))
     def walk(o):
         if isinstance(o, dict):
