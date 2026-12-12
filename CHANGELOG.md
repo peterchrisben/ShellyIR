@@ -2,6 +2,14 @@
 
 ## Version 1.0
 
+### Build 15 (12.12.2026)
+
+#### Neu
+- Fernbedienung: Übersicht „Verknüpfungen“ mit allen Verknüpfungen (Taste → Ziel mit ID); Entfernen per Papierkorb am Zeilenende, gilt sofort. Neue Funktion `SIRF_RemoveLink`.
+
+#### Geändert
+- Formular aufgeräumt: „Tasten anlernen“ und „Tasten verknüpfen“ nebeneinander, darunter die Übersicht „Verknüpfungen“; die Spalte „Verknüpfung“ in „Tasten mit Variable“ entfällt.
+
 ### Build 14 (12.12.2026)
 
 #### Neu

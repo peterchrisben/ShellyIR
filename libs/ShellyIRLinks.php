@@ -213,6 +213,42 @@ trait ShellyIRLinks
         ]);
     }
 
+    // ---------------------------------------------------------- Übersicht im Formular
+
+    /** Verknüpfung einer Taste entfernen (Papierkorb in der Übersicht „Verknüpfungen“) – gilt sofort. */
+    public function RemoveLink(int $Code): bool
+    {
+        $links = $this->Links();
+        if (!isset($links[(string) $Code])) {
+            $this->RefreshForm();
+            return false;
+        }
+        unset($links[(string) $Code]);
+        $this->WriteAttributeString('Links', (string) json_encode($links));
+        $this->SendDebug('Verknüpfung', 'Entfernt: Taste ' . $Code, 0);
+        $this->SyncLinkReferences();
+        $this->RefreshForm();
+        return true;
+    }
+
+    /** Zeilen der Übersicht „Verknüpfungen“, in der Reihenfolge der Tasten. */
+    private function LinkRows(): array
+    {
+        $links = $this->Links();
+        $rows = [];
+        foreach (array_keys($this->Remote()['keys'] ?? []) as $code) {
+            if (isset($links[(string) $code])) {
+                $rows[] = ['Key' => $this->KeyName((int) $code), 'Link' => $this->LinkText($links[(string) $code]), 'Code' => (int) $code];
+            }
+        }
+        return $rows;
+    }
+
+    private function LinkPanelCaption(): string
+    {
+        return $this->T('Links (%d)', count($this->LinkRows()));
+    }
+
     // ---------------------------------------------------------- Ausführen
 
     /** Beim Druck auf die Taste: verknüpftes Skript starten bzw. Variable ändern. Fehler landen als Warnung im Log. */

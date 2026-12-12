@@ -173,7 +173,9 @@ class ShellyIRFernbedienung extends IPSModule
         $fill = [
             'Overview'     => ['caption' => $this->OverviewText($remote)],
             'KeySelection' => ['values' => $this->SelectionRows(null)],
-            'TestKey'      => ['options' => $this->KeyOptions($remote)]
+            'TestKey'      => ['options' => $this->KeyOptions($remote)],
+            'LinkList'     => ['values' => $this->LinkRows()],
+            'LinkPanel'    => ['caption' => $this->LinkPanelCaption()]
         ];
         $form['elements'] = self::FillForm($form['elements'], $fill);
         $form['actions'] = self::FillForm($form['actions'], $fill);
@@ -187,6 +189,8 @@ class ShellyIRFernbedienung extends IPSModule
         $this->UpdateFormField('Overview', 'caption', $this->OverviewText($remote));
         $this->UpdateFormField('KeySelection', 'values', json_encode($this->SelectionRows(null)));
         $this->UpdateFormField('TestKey', 'options', json_encode($this->KeyOptions($remote)));
+        $this->UpdateFormField('LinkList', 'values', json_encode($this->LinkRows()));
+        $this->UpdateFormField('LinkPanel', 'caption', $this->LinkPanelCaption());
     }
 
     /** Felder per Name füllen – auch in ExpansionPanel und RowLayout. */
@@ -517,7 +521,6 @@ class ShellyIRFernbedienung extends IPSModule
                 'Function' => (string) $key['function'],
                 'Protocol' => (string) $key['protocol'],
                 'Code'     => (int) $code,
-                'Link'     => isset($this->Links()[(string) $code]) ? $this->LinkText($this->Links()[(string) $code]) : '',
                 'Archive'  => $variable && $this->IsArchived($variable) ? $this->Translate('archived – is kept') : ''
             ];
         }

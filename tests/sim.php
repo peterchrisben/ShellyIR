@@ -719,7 +719,7 @@ check('Seite „Gespeichert“ ohne Auswahl, nur Hinweis', str_contains($items[0
 $ff = Stub::$instances[$remote]->__formFields();
 check('Offenes Formular: Tastenliste nachgezogen', str_contains($ff['KeySelection']['values'] ?? '', 'Szene Kino'));
 check('Offenes Formular: Test senden und Überblick nachgezogen', str_contains($ff['TestKey']['options'] ?? '', 'Szene Kino') && isset($ff['Overview']['caption']));
-$lw = json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'][0]['popup'];
+$lw = formItem(json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'], 'LearnWizard')['popup'];
 check('Assistent: „Fertig“ schließt, „Weiter“ führt zur nächsten Taste', $lw['closeCaption'] === 'Done' && end($lw['pages'])['nextPage'] === 'press');
 // bekannte Taste
 FakeShelly::$onPause = $pressRaw(FakeShelly::WaipuPower(), '{"method":"NotifyEvent","params":{"events":[{"component":"ircode:235","id":235,"event":"receive","hold":false,"ts":2}]}}');
@@ -736,6 +736,19 @@ $inv = json_decode(Stub::$instances[$ctl]->ForwardData(json_encode(['Function' =
 check('Neue Fernbedienung im Gerät und in der Liste', in_array('Alte Fernbedienung', array_column($inv['devices'], 'name'), true));
 check('Leerer Name abgelehnt', SIRK_AddRemote($cfg, ' ') === false);
 
+/** Formular-Element per Name suchen, auch in Panels und Zeilen */
+function formItem(array $items, string $name): ?array
+{
+    foreach ($items as $item) {
+        if (($item['name'] ?? '') === $name) {
+            return $item;
+        }
+        if (isset($item['items']) && is_array($item['items']) && ($found = formItem($item['items'], $name)) !== null) {
+            return $found;
+        }
+    }
+    return null;
+}
 echo "12e Tasten verknüpfen\n";
 class ActionDevice extends IPSModule
 {
@@ -760,7 +773,7 @@ check('Seite „Taste“: Auswahl mit allen Tasten', $items[1]['name'] === 'Link
 check('Ungültige Taste → Meldung', SIRF_WizardLinkCheckKey($remote, 999) !== '' && SIRF_WizardLinkCheckKey($remote, $kA) === '');
 $items = (SIRF_WizardLinkCheckKey($remote, $kA) === '' ? json_decode(SIRF_WizardLinkKindItems($remote), true) : []);
 check('Ohne Verknüpfung: kein „Entfernen“', count(end($items)['options']) === 2 && end($items)['value'] === 'variable');
-$wf = json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'][1]['popup'];
+$wf = formItem(json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'], 'LinkWizard')['popup'];
 // Skripte des Assistenten dürfen nur Felder der eigenen Seite nutzen (an der Anlage kamen frühere Felder nicht an, Build 9)
 $own = ['key' => ['LinkKey'], 'kind' => ['LinkKind'], 'script' => ['LinkScript'], 'variable' => ['LinkVariable'],
     'how' => ['LinkMode', 'LinkValue', 'LinkMin', 'LinkMax', 'LinkText'], 'done' => []];
@@ -783,7 +796,7 @@ check('Boolean: Umschalten/Ein/Aus, keine Zahlenfelder', array_column($how[1]['o
 check('Speichern Boolean', SIRF_WizardLinkSaveVariable($remote, 'toggle', 0, 0, 0, '') === '');
 check('Gilt sofort, Ziel als Referenz', in_array($light, Stub::$instances[$remote]->__references(), true));
 check('Seite „Gespeichert“ nennt Ziel mit ID', str_contains(json_decode(SIRF_WizardLinkDoneItems($remote), true)[0]['caption'], 'Licht Wohnzimmer“ (' . $light . ')'));
-check('Tastenliste zeigt die Verknüpfung mit ID', str_contains(Stub::$instances[$remote]->__formFields()['KeySelection']['values'] ?? '', 'Licht Wohnzimmer\u201c (' . $light . ')'), Stub::$instances[$remote]->__formFields()['KeySelection']['values'] ?? '');
+check('Übersicht „Verknüpfungen“ zeigt die Verknüpfung mit ID', str_contains(Stub::$instances[$remote]->__formFields()['LinkList']['values'] ?? '', 'Licht Wohnzimmer\u201c (' . $light . ')'), Stub::$instances[$remote]->__formFields()['LinkList']['values'] ?? '');
 $press($kA);
 check('Taste → Licht an', GetValue($light) === true);
 $press($kA);
@@ -824,6 +837,18 @@ $items = (SIRF_WizardLinkCheckKey($remote, $kA) === '' ? json_decode(SIRF_Wizard
 check('Mit Verknüpfung: „Bisher“ und „Entfernen“', count(end($items)['options']) === 3 && str_contains($items[0]['caption'], 'Licht Wohnzimmer'));
 check('Entfernen', SIRF_WizardLinkKind($remote, 'remove') === '' && !isset(json_decode(Stub::$instances[$remote]->__attrs()['Links'], true)[(string) $kA]));
 check('Referenz abgemeldet', !in_array($light, Stub::$instances[$remote]->__references(), true) && in_array($dim, Stub::$instances[$remote]->__references(), true));
+// Übersicht im Formular und Entfernen per Papierkorb
+$form = json_decode(Stub::Call($remote, 'GetConfigurationForm'), true);
+$ll = formItem($form['actions'], 'LinkList');
+check('Übersicht: Liste mit Papierkorb, nicht gespeichert', $ll['delete'] === true && $ll['loadValuesFromConfiguration'] === false && count($ll['values']) === 3);
+check('Übersicht: Überschrift mit Anzahl', str_contains(formItem($form['actions'], 'LinkPanel')['caption'], '3'));
+check('Tastenliste ohne eigene Spalte „Verknüpfung“', !in_array('Link', array_column(formItem($form['elements'], 'KeySelection')['columns'], 'name'), true));
+$LinkList = array_values(array_filter($ll['values'], fn ($r) => $r['Code'] === $kC))[0];   // so steht die gelöschte Zeile im Skript von onDelete
+$id = $remote;
+eval($ll['onDelete']);
+check('Papierkorb entfernt die Verknüpfung sofort', !isset(json_decode(Stub::$instances[$remote]->__attrs()['Links'], true)[(string) $kC]) && !in_array($knx, Stub::$instances[$remote]->__references(), true));
+check('Übersicht danach nachgezogen', count(json_decode(Stub::$instances[$remote]->__formFields()['LinkList']['values'], true)) === 2);
+check('Entfernen ohne Verknüpfung: false', SIRF_RemoveLink($remote, 999) === false);
 // Ziel gelöscht → Warnung, kein Abbruch
 unset(Stub::$objects[$dim]);
 $press($kB);

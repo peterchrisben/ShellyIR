@@ -98,7 +98,10 @@
       "raise %s by %s (up to %s)": "%s um %s erhöhen (bis %s)",
       "lower %s by %s (down to %s)": "%s um %s verringern (bis %s)",
       "set %s to „%s“": "%s auf „%s“ setzen",
-      "set %s to %s": "%s auf %s setzen"
+      "set %s to %s": "%s auf %s setzen",
+      "Links": "Verknüpfungen",
+      "Links (%d)": "Verknüpfungen (%d)",
+      "What a key does directly when pressed. New or change: „Link keys“. Remove: bin at the end of the row – takes effect immediately.": "Was eine Taste beim Drücken direkt auslöst. Neu oder ändern: „Tasten verknüpfen“. Entfernen: Papierkorb am Zeilenende – gilt sofort."
     }
   }
 }
