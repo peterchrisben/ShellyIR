@@ -737,8 +737,8 @@ check('Seite „Aktion“ kennt Taste und Variable aus den Seiten davor', str_co
 check('Boolean: Umschalten/Ein/Aus, keine Zahlenfelder', array_column($how[1]['options'], 'value') === ['toggle', 'on', 'off'] && $how[3]['items'][0]['visible'] === false);
 check('Speichern Boolean', SIRF_WizardLinkSaveVariable($remote, 'toggle', 0, 0, 0, '') === '');
 check('Gilt sofort, Ziel als Referenz', in_array($light, Stub::$instances[$remote]->__references(), true));
-check('Seite „Gespeichert“ nennt die Verknüpfung', str_contains(json_decode(SIRF_WizardLinkDoneItems($remote), true)[0]['caption'], 'Licht Wohnzimmer'));
-check('Tastenliste im offenen Formular zeigt die Verknüpfung', str_contains(Stub::$instances[$remote]->__formFields()['KeySelection']['values'] ?? '', 'Licht Wohnzimmer'));
+check('Seite „Gespeichert“ nennt Ziel mit ID', str_contains(json_decode(SIRF_WizardLinkDoneItems($remote), true)[0]['caption'], 'Licht Wohnzimmer“ (' . $light . ')'));
+check('Tastenliste zeigt die Verknüpfung mit ID', str_contains(Stub::$instances[$remote]->__formFields()['KeySelection']['values'] ?? '', 'Licht Wohnzimmer\u201c (' . $light . ')'), Stub::$instances[$remote]->__formFields()['KeySelection']['values'] ?? '');
 $press($kA);
 check('Taste → Licht an', GetValue($light) === true);
 $press($kA);

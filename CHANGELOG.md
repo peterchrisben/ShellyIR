@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 12 (12.12.2026)
+
+#### Geändert
+- Verknüpfungen zeigen das Ziel mit ID, z. B. „Licht Wohnzimmer“ (12345) umschalten – in der Tastenliste und im Assistenten.
+
 ### Build 11 (12.12.2026)
 
 #### Behoben

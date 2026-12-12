@@ -85,21 +85,20 @@
       "What should happen?": "Was soll passieren?",
       "What should „%s“ do?": "Was soll „%s“ tun?",
       "Which key should do something directly when pressed?": "Welche Taste soll beim Drücken direkt etwas auslösen?",
-      "lower „%s“ by %s (down to %s)": "„%s“ um %s verringern (bis %s)",
-      "raise „%s“ by %s (up to %s)": "„%s“ um %s erhöhen (bis %s)",
-      "run script „%s“": "Skript „%s“ starten",
       "script %d does not exist": "Skript %d gibt es nicht",
       "script %d is missing": "Skript %d fehlt",
-      "set „%s“ to %s": "„%s“ auf %s setzen",
-      "set „%s“ to „%s“": "„%s“ auf „%s“ setzen",
-      "switch „%s“ off": "„%s“ ausschalten",
-      "switch „%s“ on": "„%s“ einschalten",
-      "toggle „%s“": "„%s“ umschalten",
       "variable %d does not exist": "Variable %d gibt es nicht",
       "variable %d is missing": "Variable %d fehlt",
       "„%s“ → %s": "„%s“ → %s",
-      "„%s“ → „%s“": "„%s“ → „%s“",
-      "Action": "Aktion"
+      "Action": "Aktion",
+      "run script %s": "Skript %s starten",
+      "switch %s on": "%s einschalten",
+      "switch %s off": "%s ausschalten",
+      "toggle %s": "%s umschalten",
+      "raise %s by %s (up to %s)": "%s um %s erhöhen (bis %s)",
+      "lower %s by %s (down to %s)": "%s um %s verringern (bis %s)",
+      "set %s to „%s“": "%s auf „%s“ setzen",
+      "set %s to %s": "%s auf %s setzen"
     }
   }
 }

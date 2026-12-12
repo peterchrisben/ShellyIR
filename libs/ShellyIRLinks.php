@@ -155,7 +155,7 @@ trait ShellyIRLinks
             $options[] = ['caption' => $this->ModeCaption($m), 'value' => $m];
         }
         return (string) json_encode([
-            ['type' => 'Label', 'caption' => $this->T('„%s“ → „%s“', $this->KeyName($Key), IPS_VariableExists($Variable) ? IPS_GetName($Variable) : '')],
+            ['type' => 'Label', 'caption' => $this->T('„%s“ → %s', $this->KeyName($Key), IPS_VariableExists($Variable) ? self::TargetLabel($Variable) : '')],
             ['type' => 'RadioButtonGroup', 'name' => 'LinkMode', 'caption' => $this->Translate('What should happen?'), 'width' => '100%',
                 'value' => $mode, 'options' => $options, 'visible' => $type !== VARIABLETYPE_STRING],
             ['type' => 'Label', 'caption' => $this->Translate('Up/down: the value changes by the step, but stays within the limits.'), 'visible' => $number],
@@ -309,30 +309,36 @@ trait ShellyIRLinks
     {
         $target = (int) ($link['Target'] ?? 0);
         if ($link['Type'] === 'script') {
-            return IPS_ScriptExists($target) ? $this->T('run script „%s“', IPS_GetName($target)) : $this->T('script %d is missing', $target);
+            return IPS_ScriptExists($target) ? $this->T('run script %s', self::TargetLabel($target)) : $this->T('script %d is missing', $target);
         }
         if (!IPS_VariableExists($target)) {
             return $this->T('variable %d is missing', $target);
         }
-        $name = IPS_GetName($target);
+        $label = self::TargetLabel($target);
         $type = IPS_GetVariable($target)['VariableType'];
         $digits = $type === VARIABLETYPE_FLOAT ? 2 : 0;
         $number = fn ($v) => number_format((float) $v, $digits, ',', '');
         switch ($link['Mode'] ?? '') {
             case 'on':
-                return $this->T('switch „%s“ on', $name);
+                return $this->T('switch %s on', $label);
             case 'off':
-                return $this->T('switch „%s“ off', $name);
+                return $this->T('switch %s off', $label);
             case 'toggle':
-                return $this->T('toggle „%s“', $name);
+                return $this->T('toggle %s', $label);
             case 'up':
-                return $this->T('raise „%s“ by %s (up to %s)', $name, $number($link['Value']), $number($link['Max']));
+                return $this->T('raise %s by %s (up to %s)', $label, $number($link['Value']), $number($link['Max']));
             case 'down':
-                return $this->T('lower „%s“ by %s (down to %s)', $name, $number($link['Value']), $number($link['Min']));
+                return $this->T('lower %s by %s (down to %s)', $label, $number($link['Value']), $number($link['Min']));
         }
         return $type === VARIABLETYPE_STRING
-            ? $this->T('set „%s“ to „%s“', $name, (string) ($link['Text'] ?? ''))
-            : $this->T('set „%s“ to %s', $name, $number($link['Value']));
+            ? $this->T('set %s to „%s“', $label, (string) ($link['Text'] ?? ''))
+            : $this->T('set %s to %s', $label, $number($link['Value']));
+    }
+
+    /** Ziel mit Name und ID, z. B. „Licht Wohnzimmer“ (12345) – damit eindeutig ist, wohin die Verknüpfung geht. */
+    private static function TargetLabel(int $id): string
+    {
+        return '„' . IPS_GetName($id) . '“ (' . $id . ')';
     }
 
     private function ModeCaption(string $mode): string

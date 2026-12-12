@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 11)
+Aktuelle Version: 1.0 (Build 12)
 
 ## Voraussetzungen
 
@@ -70,7 +70,7 @@ Damit eine Taste direkt etwas auslöst, braucht es kein Ereignis: **„Tasten ve
    - String: Text setzen
 5. **„Weiter“** verknüpft die nächste Taste, **„Fertig“** beendet.
 
-Die Verknüpfung gilt sofort (kein „Änderungen übernehmen“) und steht in der Liste „Tasten mit Variable“ in der Spalte „Verknüpfung“. Hat die Ziel-Variable eine Aktion (z. B. ein KNX-Licht), schaltet das Modul über die Aktion – das Gerät schaltet also wirklich. Ziele werden als Referenz angemeldet: Symcon warnt, bevor ein verknüpftes Skript oder eine verknüpfte Variable gelöscht wird. Fehlt ein Ziel, steht beim Drücken eine Warnung im Meldungsfenster. Die Tasten-Variable wird weiterhin bei jedem Druck aktualisiert, eigene Ereignisse funktionieren also weiter.
+Die Verknüpfung gilt sofort (kein „Änderungen übernehmen“) und steht in der Liste „Tasten mit Variable“ in der Spalte „Verknüpfung“ – mit Name und ID des Ziels, z. B. „Licht Wohnzimmer“ (12345) umschalten. Hat die Ziel-Variable eine Aktion (z. B. ein KNX-Licht), schaltet das Modul über die Aktion – das Gerät schaltet also wirklich. Ziele werden als Referenz angemeldet: Symcon warnt, bevor ein verknüpftes Skript oder eine verknüpfte Variable gelöscht wird. Fehlt ein Ziel, steht beim Drücken eine Warnung im Meldungsfenster. Die Tasten-Variable wird weiterhin bei jedem Druck aktualisiert, eigene Ereignisse funktionieren also weiter.
 
 ## Tasten senden
 
