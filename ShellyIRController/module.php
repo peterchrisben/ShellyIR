@@ -24,11 +24,14 @@ class ShellyIRController extends IPSModule
     private const STALE_SECONDS = 150;      // ohne Lebenszeichen gilt die Verbindung danach als gestört
     private const HANDSHAKE_SECONDS = 15;   // so lange wird auf die Antwort zum Verbindungsaufbau gewartet
     private const PAGES_MAX = 100;          // Schutz beim seitenweisen Lesen der Fernbedienungen (je Seite nur wenige Einträge)
-    private const RX_LIMIT = 262144;
+    private const RX_LIMIT = 262144;        // unvollständige Empfangsdaten darüber gelten als „aus dem Takt“
     private const REOPEN_SECONDS = 30;      // Client Socket im Fehlerzustand höchstens so oft neu öffnen
     private const LEARN_TIMEOUT_MAX = 30;   // Anlernen: höchstens so lange (Sekunden) auf eine Taste warten
     private const FRAME_GAP_US = 60000;     // Pause, ab der ein Rohsignal als „nächste Wiederholung“ gilt (µs)
-    private const TIMINGS_MAX = 1024;       // mehr Werte nimmt IRDevice.StoreCode nicht an        // unvollständige Empfangsdaten darüber gelten als „aus dem Takt“
+    private const TIMINGS_MAX = 1024;       // mehr Werte nimmt IRDevice.StoreCode nicht an
+    private const AUTH_RETRIES = 3;         // Anmeldung abgelehnt, obwohl das Passwort vorher ging: so oft neu versuchen
+    private const AUTH_RETRY_SECONDS = 5;
+    private const CONN_LOG_MAX = 40;        // Einträge im Verbindungsprotokoll
 
     public function Create()
     {
@@ -40,6 +43,9 @@ class ShellyIRController extends IPSModule
         // Fernbedienungen und Tasten aus dem Gerät (ohne Pulszeiten) und Angaben zum Gerät
         $this->RegisterAttributeString('Inventory', '{}');
         $this->RegisterAttributeString('DeviceInfo', '{}');
+        // Verbindungsprotokoll (übersteht Modul-Updates) und Merker, mit welchem Passwort die Anmeldung zuletzt ging
+        $this->RegisterAttributeString('ConnLog', '[]');
+        $this->RegisterAttributeString('GoodPass', '');
 
         $this->RegisterTimer('Connect', 0, 'IPS_RequestAction($_IPS["TARGET"], "Connect", "");');
         $this->RegisterTimer('KeepAlive', 0, 'IPS_RequestAction($_IPS["TARGET"], "KeepAlive", "");');
@@ -75,6 +81,7 @@ class ShellyIRController extends IPSModule
         if ($this->HasActiveParent() && $this->GetBuffer('WSHost') === $this->Host()) {
             $state = $this->GetBuffer('WSState');
             if ($state === 'handshake' || ($state === 'open' && $this->GetBuffer('WSPass') === $this->PasswordHash())) {
+                $this->ConnLog($this->T('Apply changes: connection is kept (%s)', $state));
                 if ($state === 'open') {
                     $this->SetTimerInterval('KeepAlive', self::ALIVE_SECONDS * 1000);
                 }
@@ -82,6 +89,8 @@ class ShellyIRController extends IPSModule
             }
         }
         // Sonst (Passwort/Adresse geändert, Zustand unbekannt): Verbindung sauber neu öffnen und neu aufbauen
+        $this->ConnLog($this->T('Apply changes: reconnect (state „%s“)', $this->GetBuffer('WSState')));
+        $this->SetBuffer('AuthRetry', '');
         $this->ResetConnection();
         $this->SetBuffer('FreshTCP', '');
         $this->ConnectSoon();
@@ -109,7 +118,7 @@ class ShellyIRController extends IPSModule
                 if ($SenderID !== (int) @$this->GetBuffer('ParentID')) {
                     break;
                 }
-                $this->SendDebug('Client Socket', 'Status ' . (int) $Data[0], 0);
+                $this->ConnLog($this->T('Client socket: status %d', (int) $Data[0]));
                 // Aktiv geworden = neue TCP-Verbindung, auf der noch kein WebSocket läuft
                 $this->SetBuffer('FreshTCP', (int) $Data[0] === IS_ACTIVE ? '1' : '');
                 $this->ResetConnection();
@@ -131,6 +140,8 @@ class ShellyIRController extends IPSModule
         foreach ($form['actions'] as &$item) {
             if (($item['name'] ?? '') === 'Overview') {
                 $item['caption'] = $this->OverviewText();
+            } elseif (($item['name'] ?? '') === 'ConnLogPanel') {
+                $item['items'][0]['values'] = $this->ConnLogRows();
             } elseif (($item['name'] ?? '') === 'SetupWizard') {
                 // Einrichtungsassistent öffnet sich von selbst, solange keine Adresse eingetragen ist;
                 // bei „Einrichtung starten“ stehen die gespeicherten Werte schon drin
@@ -166,6 +177,10 @@ class ShellyIRController extends IPSModule
             case 'Reload':
                 $this->SetTimerInterval('Reload', 0);
                 $this->LoadInventory();
+                break;
+            case 'ClearLog':
+                $this->WriteAttributeString('ConnLog', '[]');
+                $this->UpdateFormField('ConnLog', 'values', '[]');
                 break;
             case 'OpenWizard':
                 $this->UpdateFormField('SetupWizard', 'visible', true);
@@ -361,10 +376,12 @@ class ShellyIRController extends IPSModule
                 $this->SendDebug('Verbindungsaufbau', $head, 0);
                 if (!preg_match('#^HTTP/1\.[01] 101#', $head)) {
                     $this->SetBuffer('WSState', '');
+                    $this->ConnLog($this->T('WebSocket refused: %s', (string) strtok($head, "\r\n")));
                     $this->ConnectionLost($this->T('Device refused the WebSocket connection (%s)', (string) strtok($head, "\r\n")));
                     return '';
                 }
                 $this->SetBuffer('WSState', 'open');
+                $this->ConnLog($this->Translate('WebSocket open'));
                 $this->SetBuffer('LastRX', (string) time());
                 $this->SetTimerInterval('Connect', 0);
                 $this->SetTimerInterval('KeepAlive', self::ALIVE_SECONDS * 1000);
@@ -561,7 +578,7 @@ class ShellyIRController extends IPSModule
         if ($parent <= 0 || !IPS_InstanceExists($parent)) {
             return false;
         }
-        $this->SendDebug('Client Socket', 'Verbindung neu öffnen, bevor der WebSocket aufgebaut wird', 0);
+        $this->ConnLog($this->Translate('Client socket reopened before the WebSocket is set up'));
         $this->SetBuffer('ParentReopen', (string) time());
         $this->SetBuffer('FreshTCP', '1');
         @IPS_ApplyChanges($parent);
@@ -628,7 +645,9 @@ class ShellyIRController extends IPSModule
         $this->SetBuffer('FreshTCP', '');   // diese TCP-Verbindung ist jetzt verbraucht
         $this->SetBuffer('WSState', 'handshake');
         $this->SetBuffer('WSHost', $this->Host());
-        $this->SendDebug('Verbindungsaufbau', 'WebSocket zu ' . $this->Host(), 0);
+        // eigene Absenderkennung je Verbindung: eine noch nicht abgebaute alte Verbindung kann die neue nicht stören
+        $this->SetBuffer('Src', 'symcon-shellyir-' . $this->InstanceID . '-' . bin2hex(random_bytes(3)));
+        $this->ConnLog($this->T('WebSocket request sent to %s', $this->Host()));
         $this->SendRaw(ShellyIRWebSocket::HandshakeRequest($this->Host(), '/rpc', base64_encode(random_bytes(16))));
         $this->SetTimerInterval('Connect', self::HANDSHAKE_SECONDS * 1000);
     }
@@ -642,6 +661,7 @@ class ShellyIRController extends IPSModule
         // Sys.GetConfig ist geschützt: Antwortet das Gerät, ist Symcon angemeldet (Shelly.GetDeviceInfo wäre es nicht).
         // id 1 ohne Anmeldung, id 2 und 4 mit Anmeldung (zwei Schreibweisen von nc)
         $this->SetBuffer('Login', (string) $id);   // nur die Antwort auf genau diese Anfrage zählt
+        $this->ConnLog($this->T('Login request %d sent', $id));
         $request = ['id' => $id, 'src' => $this->Source(), 'method' => 'Sys.GetConfig'];
         if ($id > 1) {
             $request['auth'] = json_decode($this->GetBuffer('WSAuth'), true);
@@ -654,20 +674,20 @@ class ShellyIRController extends IPSModule
         $id = (int) $message['id'];
         if (($id === 1 || $id === 2 || $id === 4) && (string) $id !== $this->GetBuffer('Login')) {
             // Antwort auf eine ältere Anmeldung (z. B. vor einem Neuaufbau) – darf die laufende nicht stören
-            $this->SendDebug('Antwort ' . $id, 'Gehört zu keiner laufenden Anmeldung – ignoriert', 0);
+            $this->ConnLog($this->T('Answer %d ignored (no login running)', $id));
             return;
         }
         if (isset($message['error'])) {
             $code = (int) ($message['error']['code'] ?? 0);
             $this->SendDebug('Antwort ' . $id, self::Shorten($raw), 0);
+            $this->ConnLog($this->T('Answer %d: error %d', $id, $code));
             if ($code === 401 && $id === 1) {
                 $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''), false);
             } elseif ($code === 401 && $id === 2) {
                 // Zweite Schreibweise versuchen (nc als Zahl wie bei älterer Firmware), bevor „Passwort falsch“ gemeldet wird
                 $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''), true);
             } elseif ($code === 401) {
-                $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
-                $this->LogOnce('auth', $this->Translate('Device rejected the password'), KL_ERROR);
+                $this->LoginRejected();
             }
             return;
         }
@@ -675,6 +695,11 @@ class ShellyIRController extends IPSModule
             // Verbunden und angemeldet
             $this->SetBuffer('Login', '');
             $this->SetBuffer('WSPass', $this->PasswordHash());
+            $this->SetBuffer('AuthRetry', '');
+            $this->ConnLog($this->T('Logged in (answer %d)', $id));
+            if ($this->ReadAttributeString('GoodPass') !== $this->PasswordHash()) {
+                $this->WriteAttributeString('GoodPass', $this->PasswordHash());
+            }
             $this->SendDebug('Verbunden', self::Shorten($raw), 0);
             $this->SendDeviceInfoRequest();
             $wasDown = $this->GetBuffer('DownLogged') !== '';
@@ -694,6 +719,50 @@ class ShellyIRController extends IPSModule
                 $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
             }
         }
+    }
+
+    /**
+     * Beide Schreibweisen der Anmeldung abgelehnt. Ging dasselbe Passwort vorher schon, ist es kein falsches Passwort
+     * (an der Anlage nach Modul-Updates gesehen): mit frischer Verbindung neu versuchen, erst danach „Passwort falsch“.
+     */
+    private function LoginRejected(): void
+    {
+        $retry = (int) $this->GetBuffer('AuthRetry');
+        if ($this->ReadAttributeString('GoodPass') === $this->PasswordHash() && $retry < self::AUTH_RETRIES) {
+            $this->SetBuffer('AuthRetry', (string) ($retry + 1));
+            $this->ConnLog($this->T('Login rejected although the password worked before – new attempt %d of %d in %d s', $retry + 1, self::AUTH_RETRIES, self::AUTH_RETRY_SECONDS));
+            $this->ResetConnection();
+            $this->SetBuffer('FreshTCP', '');
+            $this->SetStatusIfChanged(self::STATUS_CONNECTING);
+            $this->SetTimerInterval('Connect', self::AUTH_RETRY_SECONDS * 1000);
+            return;
+        }
+        $this->ConnLog($this->Translate('Login rejected – password wrong?'));
+        $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
+        $this->LogOnce('auth', $this->Translate('Device rejected the password'), KL_ERROR);
+    }
+
+    /** Eintrag ins Verbindungsprotokoll (Formular des Controllers) und ins Debug. Passwörter stehen nie darin. */
+    private function ConnLog(string $text): void
+    {
+        $this->SendDebug('Verbindung', $text, 0);
+        $log = json_decode($this->ReadAttributeString('ConnLog'), true);
+        $log = is_array($log) ? $log : [];
+        $log[] = [time(), $text];
+        $log = array_slice($log, -self::CONN_LOG_MAX);
+        $this->WriteAttributeString('ConnLog', (string) json_encode($log));
+        $this->UpdateFormField('ConnLog', 'values', (string) json_encode($this->ConnLogRows()));
+    }
+
+    /** Protokoll fürs Formular, neueste Einträge oben. */
+    private function ConnLogRows(): array
+    {
+        $log = json_decode($this->ReadAttributeString('ConnLog'), true);
+        $rows = [];
+        foreach (array_reverse(is_array($log) ? $log : []) as $entry) {
+            $rows[] = ['Time' => date('d.m. H:i:s', (int) $entry[0]), 'Event' => (string) $entry[1]];
+        }
+        return $rows;
     }
 
     /** Geräteangaben (Name, Kennung, Firmware) – nicht geschützt, dient auch als Lebenszeichen. */
@@ -754,7 +823,7 @@ class ShellyIRController extends IPSModule
     /** Verbindung ist weg: melden (einmal), Status setzen. Neu aufgebaut wird sie, sobald der Client Socket wieder verbunden ist. */
     private function ConnectionLost(string $why): void
     {
-        $this->SendDebug('Verbindung', $why, 0);
+        $this->ConnLog($this->T('Connection lost: %s', $why));
         $this->SetTimerInterval('KeepAlive', 0);
         if ($this->GetStatus() === IS_ACTIVE && $this->GetBuffer('DownLogged') === '') {
             $this->SetBuffer('DownLogged', '1');
@@ -804,10 +873,11 @@ class ShellyIRController extends IPSModule
         $this->SetBuffer('ParentID', (string) $new);
     }
 
-    /** Absenderkennung für das Gerät – eindeutig je Instanz. */
+    /** Absenderkennung für das Gerät – eindeutig je Instanz und Verbindung. */
     private function Source(): string
     {
-        return 'symcon-shellyir-' . $this->InstanceID;
+        $src = $this->GetBuffer('Src');
+        return $src !== '' ? $src : 'symcon-shellyir-' . $this->InstanceID;
     }
 
     /** Symcon-I/Os transportieren Bytes als UTF-8-kodiertes Latin-1. */

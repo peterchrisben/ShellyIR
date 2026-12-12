@@ -55,7 +55,26 @@
       "You need the IP address of the device (web interface of the device or your router) and – if one is set – the password of the device.": "Du brauchst die IP-Adresse des Geräts (steht in der Weboberfläche des Geräts oder im Router) und – falls gesetzt – das Passwort des Geräts.",
       "Cancel": "Abbrechen",
       "No signal received.": "Kein Signal empfangen.",
-      "Raw signals switched on in the device (needed for learning keys)": "Rohsignale im Gerät eingeschaltet (nötig zum Anlernen von Tasten)"
+      "Raw signals switched on in the device (needed for learning keys)": "Rohsignale im Gerät eingeschaltet (nötig zum Anlernen von Tasten)",
+      "Answer %d ignored (no login running)": "Antwort %d ignoriert (keine Anmeldung läuft)",
+      "Answer %d: error %d": "Antwort %d: Fehler %d",
+      "Apply changes: connection is kept (%s)": "Änderungen übernommen: Verbindung bleibt (%s)",
+      "Apply changes: reconnect (state „%s“)": "Änderungen übernommen: neu verbinden (Zustand „%s“)",
+      "Clear log": "Protokoll leeren",
+      "Client socket reopened before the WebSocket is set up": "Client Socket neu geöffnet, bevor der WebSocket aufgebaut wird",
+      "Client socket: status %d": "Client Socket: Status %d",
+      "Connection log": "Verbindungsprotokoll",
+      "Connection lost: %s": "Verbindung verloren: %s",
+      "Event": "Ereignis",
+      "Logged in (answer %d)": "Angemeldet (Antwort %d)",
+      "Login rejected although the password worked before – new attempt %d of %d in %d s": "Anmeldung abgelehnt, obwohl das Passwort vorher ging – neuer Versuch %d von %d in %d s",
+      "Login rejected – password wrong?": "Anmeldung abgelehnt – Passwort falsch?",
+      "Login request %d sent": "Anmeldung %d gesendet",
+      "Time": "Zeit",
+      "WebSocket open": "WebSocket offen",
+      "WebSocket refused: %s": "WebSocket abgelehnt: %s",
+      "WebSocket request sent to %s": "WebSocket-Anfrage an %s gesendet",
+      "What the controller did to connect (newest first) – helps with troubleshooting.": "Was der Controller zum Verbinden getan hat (neueste oben) – hilft bei der Fehlersuche."
     }
   }
 }

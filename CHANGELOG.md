@@ -2,6 +2,15 @@
 
 ## Version 1.0
 
+### Build 13 (12.12.2026)
+
+#### Neu
+- Controller: „Verbindungsprotokoll“ (aufklappbar unten im Formular) – jeder Schritt beim Verbinden und Anmelden mit Uhrzeit, übersteht Modul-Updates, ohne Passwort. Knopf „Protokoll leeren“.
+
+#### Behoben
+- Lehnt das Gerät die Anmeldung ab, obwohl dasselbe Passwort vorher funktioniert hat (an der Anlage nach Modul-Updates), versucht der Controller es bis zu dreimal mit einer frischen Verbindung, bevor er „Passwort falsch“ meldet und rot wird.
+- Eigene Absenderkennung je Verbindung, damit eine noch nicht abgebaute alte Verbindung die neue nicht stören kann.
+
 ### Build 12 (12.12.2026)
 
 #### Geändert

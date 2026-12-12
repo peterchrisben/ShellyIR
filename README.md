@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 12)
+Aktuelle Version: 1.0 (Build 13)
 
 ## Voraussetzungen
 
@@ -101,6 +101,8 @@ Die Funktionen `SIR_Wizard…` und `SIRF_Wizard…` gehören zu den Assistenten 
 Lernst du im Gerät neue Tasten an, benennst sie um oder löschst sie, liest der Controller die Liste nach wenigen Sekunden neu. Die Fernbedienung legt dann Variablen für neue Tasten an und entfernt die von gelöschten – **archivierte Variablen bleiben erhalten** (erst die Archivierung abschalten, dann lassen sie sich entfernen). Eine im Gerät gelöschte Fernbedienung behält ihre Variablen; ihr Status zeigt „Fernbedienung ist im Gerät nicht mehr gespeichert“.
 
 ## Fehlersuche
+
+- **Verbindungsprobleme:** Im Controller unten „Verbindungsprotokoll“ aufklappen. Dort steht jeder Schritt beim Verbinden und Anmelden mit Uhrzeit – auch über Modul-Updates hinweg. Für eine Fehlermeldung bitte einen Screenshot davon mitschicken.
 
 - **Status „Keine Verbindung zum Gerät“:** IP-Adresse prüfen, Gerät erreichbar? Der Client Socket unter dem Controller muss grün sein.
 - **„Gerät ist passwortgeschützt – Passwort fehlt“ / „Passwort falsch“:** Passwort wie in der Weboberfläche des Geräts eintragen (Benutzer ist immer „admin“).

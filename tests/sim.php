@@ -563,6 +563,46 @@ feed($ctl2, FakeShelly::Frame(json_encode(['id' => 4, 'error' => ['code' => 401,
 check('Veraltete Antwort (id 4) ohne laufende Anmeldung: kein Fehler', Stub::$objects[$ctl2]['status'] === 102 && !preg_grep('/ERROR/', array_slice(Stub::$log, -3)));
 feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
 check('Doppelte Antwort ignoriert', Stub::$objects[$ctl2]['status'] === 102);
+// Abgelehnt, obwohl dasselbe Passwort vorher ging (an der Anlage nach Modul-Updates): neu versuchen statt rot
+$reject = function () use ($ctl2, $challenge) {
+    foreach ([1, 2, 4] as $i) {
+        feed($ctl2, FakeShelly::Frame(json_encode(['id' => $i, 'error' => ['code' => 401, 'message' => $challenge]])));
+    }
+};
+(function () {
+    $this->SetBuffer('WSPass', '');
+})->call(Stub::$instances[$ctl2]);
+IPS_ApplyChanges($ctl2);
+$src1 = (function () { return $this->GetBuffer('Src'); })->call(Stub::$instances[$ctl2]);
+connect($ctl2);
+$src2 = (function () { return $this->GetBuffer('Src'); })->call(Stub::$instances[$ctl2]);
+check('Eigene Absenderkennung je Verbindung', $src2 !== '' && $src2 !== $src1 && str_starts_with($src2, 'symcon-shellyir-' . $ctl2 . '-'));
+$logBefore = count(Stub::$log);
+$reject();
+check('Abgelehnt trotz bekanntem Passwort: kein Rot, kein Fehler, neuer Versuch in 5 s', Stub::$objects[$ctl2]['status'] === 203
+    && !preg_grep('/ERROR/', array_slice(Stub::$log, $logBefore)) && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 5000);
+connect($ctl2);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
+check('Zweiter Versuch klappt: aktiv', Stub::$objects[$ctl2]['status'] === 102);
+$rows = json_decode(Stub::$instances[$ctl2]->__formFields()['ConnLog']['values'] ?? '[]', true);
+$events = implode(' | ', array_column($rows, 'Event'));
+check('Verbindungsprotokoll: Ablehnung, neuer Versuch, angemeldet (neueste oben)', count($rows) > 5 && str_contains($events, '2') && preg_match('/(Angemeldet|Logged in)/', $rows[0]['Event']) === 1, $events);
+check('Protokoll ohne Passwort', !str_contains(Stub::$instances[$ctl2]->__attrs()['ConnLog'], 'geheim'));
+$form = json_decode(Stub::Call($ctl2, 'GetConfigurationForm'), true);
+$panel = array_values(array_filter($form['actions'], fn ($a) => ($a['name'] ?? '') === 'ConnLogPanel'))[0] ?? null;
+check('Protokoll im Formular', $panel !== null && count($panel['items'][0]['values']) === count($rows));
+(function () {
+    $this->SetBuffer('WSPass', '');
+})->call(Stub::$instances[$ctl2]);
+IPS_ApplyChanges($ctl2);
+for ($i = 0; $i < 4; $i++) {
+    connect($ctl2);
+    $reject();
+}
+check('Nach 3 Versuchen: „Passwort falsch“', Stub::$objects[$ctl2]['status'] === 202);
+IPS_RequestAction($ctl2, 'ClearLog', 0);
+check('Protokoll leeren', Stub::$instances[$ctl2]->__attrs()['ConnLog'] === '[]');
 IPS_SetProperty($ctl2, 'Password', 'falsch');
 IPS_ApplyChanges($ctl2);
 connect($ctl2);

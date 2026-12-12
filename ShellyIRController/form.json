@@ -120,6 +120,39 @@
       "type": "Label",
       "name": "Result",
       "caption": ""
+    },
+    {
+      "type": "ExpansionPanel",
+      "name": "ConnLogPanel",
+      "caption": "Connection log",
+      "items": [
+        {
+          "type": "List",
+          "name": "ConnLog",
+          "caption": "What the controller did to connect (newest first) – helps with troubleshooting.",
+          "rowCount": 10,
+          "add": false,
+          "delete": false,
+          "columns": [
+            {
+              "caption": "Time",
+              "name": "Time",
+              "width": "140px"
+            },
+            {
+              "caption": "Event",
+              "name": "Event",
+              "width": "auto"
+            }
+          ],
+          "values": []
+        },
+        {
+          "type": "Button",
+          "caption": "Clear log",
+          "onClick": "IPS_RequestAction($id, 'ClearLog', 0);"
+        }
+      ]
     }
   ],
   "status": [
