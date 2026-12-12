@@ -170,6 +170,13 @@ class TestRemote extends ShellyIRFernbedienung
 
 class TestConfigurator extends ShellyIRKonfigurator
 {
+    public int $reloads = 0;
+
+    protected function ReloadForm()
+    {
+        $this->reloads++;
+    }
+
     protected function SendDataToParent($json)
     {
         return Stub::$instances[IPS_GetInstance($this->InstanceID)['ConnectionID']]->ForwardData($json);
@@ -283,7 +290,8 @@ check('2 Fernbedienungen, 39 Tasten', count($inv['devices']) === 2 && count($inv
 check('11 Seiten à 4 gelesen', FakeShelly::$requests === 11, (string) FakeShelly::$requests);
 check('Protokoll LG Power', $inv['codes']['200']['protocol'] === 'NEC 04 / 08');
 check('Protokoll Waipu Power', $inv['codes']['235']['protocol'] === 'NEC 00BF / 0D');
-check('Änderung an beide Fernbedienungen gemeldet', count(Stub::$instances[$ctl]->sentToChildren) - $c === 2);
+$inventoryMsgs = fn (int $from) => count(array_filter(array_slice(Stub::$instances[$ctl]->sentToChildren, $from), fn ($j) => str_contains($j, '"Event":"inventory"')));
+check('Änderung an beide Fernbedienungen gemeldet', $inventoryMsgs($c) === 2);
 $form = json_decode(Stub::Call($ctl, 'GetConfigurationForm'), true);
 $overview = array_values(array_filter($form['actions'], fn ($a) => ($a['name'] ?? '') === 'Overview'))[0]['caption'];
 check('Überblick im Formular', $GLOBALS['stub_language'] !== 'de' || $overview === 'IRG4 (shellyirg4-98c37711cfe8) · Firmware 2.2.2-ir · 2 Fernbedienungen, 39 Tasten', $overview);
@@ -301,6 +309,12 @@ check('Zwei Zeilen', count($rows) === 2);
 check('LG: 35 Tasten, Typ Fernseher, nicht angelegt', $byId[200]['keys'] === 35 && $byId[200]['instanceID'] === 0 && ($GLOBALS['stub_language'] !== 'de' || $byId[200]['type'] === 'Fernseher'));
 check('Waipu: angelegte Instanz erkannt', $byId[201]['instanceID'] === $remote);
 check('Erstellen mit RemoteID', $byId[200]['create']['configuration'] === ['RemoteID' => 200]);
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+Stub::FireTimer($ctl, 'Reload');
+$loaded = array_values(array_filter(array_slice(Stub::$instances[$ctl]->sentToChildren, $c), fn ($j) => str_contains($j, '"Event":"loaded"')));
+check('Controller meldet „gelesen“ (Device 0)', count($loaded) === 1 && json_decode($loaded[0], true)['Device'] === 0);
+Stub::$instances[$cfg]->ReceiveData($loaded[0]);
+check('Konfigurator lädt sein Formular neu', Stub::$instances[$cfg]->reloads === 1);
 
 echo "4 Fernbedienung Waipu\n";
 check('Status aktiv', Stub::$objects[$remote]['status'] === 102);
@@ -416,7 +430,7 @@ $c = count(Stub::$instances[$ctl]->sentToChildren);
 feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":9,"cfg_rev":56}]}}'));
 check('Neu lesen geplant', Stub::$instances[$ctl]->__timers()['Reload']['interval'] === 2000);
 Stub::FireTimer($ctl, 'Reload');
-check('Nur Waipu gemeldet', count(Stub::$instances[$ctl]->sentToChildren) - $c === 1);
+check('Nur Waipu gemeldet', $inventoryMsgs($c) === 1);
 route($ctl, $c);
 check('Stumm entfernt, Menü angelegt', varByIdent($remote, 'Key238') === null && varByIdent($remote, 'Key239')['name'] === 'Menü');
 // unbekannte Taste kommt an → Controller liest sofort neu

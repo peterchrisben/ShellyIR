@@ -20,12 +20,17 @@ class ShellyIRKonfigurator extends IPSModule
     public function ApplyChanges()
     {
         parent::ApplyChanges();
-        // Der Konfigurator braucht keine Tastendrücke
-        $this->SetReceiveDataFilter('.*"Event":"none".*');
+        // Keine Tastendrücke – nur die Meldung, dass der Controller die Fernbedienungen (neu) gelesen hat
+        $this->SetReceiveDataFilter('.*"Event":"loaded".*');
     }
 
+    /** Controller hat die Fernbedienungen gelesen → offenes Formular neu laden, die Liste erscheint ohne „Aktualisieren“. */
     public function ReceiveData($JSONString)
     {
+        $data = json_decode($JSONString, true);
+        if (($data['Event'] ?? '') === 'loaded') {
+            $this->ReloadForm();
+        }
         return '';
     }
 
@@ -41,7 +46,7 @@ class ShellyIRKonfigurator extends IPSModule
             $inventory = $answer['Inventory'] ?? null;
         }
         if (!is_array($inventory) || !isset($inventory['devices'])) {
-            $form['elements'][0]['caption'] = $this->Translate('No list of remotes yet. Is the ShellyIR Controller connected (status green)?');
+            $form['elements'][0]['caption'] = $this->Translate('No list of remotes yet. It appears as soon as the ShellyIR Controller is connected (status green) – if not, click „Refresh“ at the top right of the list.');
             $form['actions'][0]['values'] = $this->Rows([], []);
             return json_encode(ShellyIRVersion::Append($form));
         }

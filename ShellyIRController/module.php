@@ -760,6 +760,8 @@ class ShellyIRController extends IPSModule
             $this->WriteAttributeString('Inventory', (string) json_encode($new));
             $this->SendDebug('Fernbedienungen', count($new['devices']) . ' Fernbedienungen, ' . count($new['codes']) . ' Tasten', 0);
             $this->NotifyChanged($old, $new);
+            // Konfigurator: Liste im offenen Formular neu laden (Device 0 erreicht keine Fernbedienung)
+            $this->SendDataToChildren(json_encode(['DataID' => ShellyIRGuid::TO_DEVICE, 'Event' => 'loaded', 'Device' => 0]));
             $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
             return true;
         } finally {

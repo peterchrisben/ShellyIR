@@ -6,7 +6,6 @@
       "Type": "Typ",
       "Keys": "Tasten",
       "ID": "ID",
-      "No list of remotes yet. Is the ShellyIR Controller connected (status green)?": "Noch keine Liste der Fernbedienungen. Ist der ShellyIR Controller verbunden (Status grün)?",
       "No remotes stored in the device yet – learn or import them in the web interface of the device.": "Im Gerät sind noch keine Fernbedienungen gespeichert – bitte in der Weboberfläche des Geräts anlernen oder importieren.",
       "%d remotes in the device": "%d Fernbedienungen im Gerät",
       "Remote %d": "Fernbedienung %d",
@@ -20,7 +19,8 @@
       "Fan": "Ventilator",
       "Light": "Licht",
       "Media player": "Mediaplayer",
-      "Heater": "Heizung"
+      "Heater": "Heizung",
+      "No list of remotes yet. It appears as soon as the ShellyIR Controller is connected (status green) – if not, click „Refresh“ at the top right of the list.": "Noch keine Liste der Fernbedienungen. Sie erscheint, sobald der ShellyIR Controller verbunden ist (Status grün) – sonst oben rechts an der Liste auf „Aktualisieren“ klicken."
     }
   }
 }

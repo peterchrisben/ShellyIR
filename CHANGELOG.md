@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 4 (12.12.2026)
+
+#### Geändert
+- Konfigurator: Die Liste der Fernbedienungen erscheint von selbst, sobald der Controller sie gelesen hat (vorher erst nach „Aktualisieren“). Solange sie fehlt, steht ein Hinweis auf „Aktualisieren“ da.
+
 ### Build 3 (12.12.2026)
 
 #### Neu
