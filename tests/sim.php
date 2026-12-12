@@ -768,6 +768,13 @@ $press = function (int $code) use ($ctl, &$tsL) {
     feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ircode:' . $code . '","id":' . $code . ',"event":"receive","hold":false,"ts":' . $tsL . '}]}}'));
     route($ctl, $from);
 };
+// „Änderungen übernehmen“: Symcon speichert die gespeicherten Spalten der Liste „Verknüpfungen“ in die Eigenschaft
+$apply = function () use ($remote) {
+    $rows = json_decode(Stub::$instances[$remote]->__formFields()['LinkList']['values'] ?? '[]', true);
+    $fields = array_flip(['Code', 'Type', 'Target', 'Mode', 'Value', 'Min', 'Max', 'Text']);
+    IPS_SetProperty($remote, 'LinkList', json_encode(array_map(fn ($r) => array_intersect_key($r, $fields), $rows)));
+    IPS_ApplyChanges($remote);
+};
 $items = json_decode(SIRF_WizardLinkKeyItems($remote), true);
 check('Seite „Taste“: Auswahl mit allen Tasten', $items[1]['name'] === 'LinkKey' && count($items[1]['options']) === count($codes) && $items[1]['value'] === $kA);
 check('Ungültige Taste → Meldung', SIRF_WizardLinkCheckKey($remote, 999) !== '' && SIRF_WizardLinkCheckKey($remote, $kA) === '');
@@ -794,9 +801,13 @@ $how = json_decode(SIRF_WizardLinkHowItems($remote), true);
 check('Seite „Aktion“ kennt Taste und Variable aus den Seiten davor', str_contains($how[0]['caption'], 'Licht Wohnzimmer') && !str_contains($how[0]['caption'], '„0“'), $how[0]['caption']);
 check('Boolean: Umschalten/Ein/Aus, keine Zahlenfelder', array_column($how[1]['options'], 'value') === ['toggle', 'on', 'off'] && $how[3]['items'][0]['visible'] === false);
 check('Speichern Boolean', SIRF_WizardLinkSaveVariable($remote, 'toggle', 0, 0, 0, '') === '');
-check('Gilt sofort, Ziel als Referenz', in_array($light, Stub::$instances[$remote]->__references(), true));
+$press($kA);
+check('Vor „Änderungen übernehmen“ noch nicht aktiv', GetValue($light) === false && !in_array($light, Stub::$instances[$remote]->__references(), true));
+check('Seite „Gespeichert“ weist auf „Änderungen übernehmen“ hin', count(json_decode(SIRF_WizardLinkDoneItems($remote), true)) === 3);
+$apply();
+check('Nach „Änderungen übernehmen“: Ziel als Referenz', in_array($light, Stub::$instances[$remote]->__references(), true));
 check('Seite „Gespeichert“ nennt Ziel mit ID', str_contains(json_decode(SIRF_WizardLinkDoneItems($remote), true)[0]['caption'], 'Licht Wohnzimmer“ (' . $light . ')'));
-check('Übersicht „Verknüpfungen“ zeigt die Verknüpfung mit ID', str_contains(Stub::$instances[$remote]->__formFields()['LinkList']['values'] ?? '', 'Licht Wohnzimmer\u201c (' . $light . ')'), Stub::$instances[$remote]->__formFields()['LinkList']['values'] ?? '');
+check('Übersicht „Verknüpfungen“ zeigt die Verknüpfung mit ID', str_contains(json_encode(formItem(json_decode(Stub::Call($remote, 'GetConfigurationForm'), true)['elements'], 'LinkList')['values']), 'Licht Wohnzimmer\u201c (' . $light . ')'), Stub::$instances[$remote]->__formFields()['LinkList']['values'] ?? '');
 $press($kA);
 check('Taste → Licht an', GetValue($light) === true);
 $press($kA);
@@ -810,6 +821,7 @@ SIRF_WizardLinkCheckVariable($remote, $dim);
 check('Untergrenze über Obergrenze → Meldung', SIRF_WizardLinkSaveVariable($remote, 'up', 10, 60, 50, '') !== '');
 check('Schritt 0 → Meldung', SIRF_WizardLinkSaveVariable($remote, 'up', 0, 0, 55, '') !== '');
 check('Speichern Integer hoch', SIRF_WizardLinkSaveVariable($remote, 'up', 10, 0, 55, '') === '');
+$apply();
 $press($kB);
 check('Hoch um 10, höchstens 55', GetValue($dim) === 55);
 $how = json_decode(SIRF_WizardLinkHowItems($remote), true);
@@ -820,6 +832,7 @@ $knx = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'KNX Licht', $dev);
 SIRF_WizardLinkCheckKey($remote, $kC);
 SIRF_WizardLinkCheckVariable($remote, $knx);
 SIRF_WizardLinkSaveVariable($remote, 'on', 0, 0, 0, '');
+$apply();
 $press($kC);
 check('Mit Aktion: Gerät geschaltet (RequestAction)', Stub::$instances[$dev]->requested === [true]);
 // Skript
@@ -827,6 +840,7 @@ $script = Stub_CreateScript('Kino');
 SIRF_WizardLinkCheckKey($remote, $kD);
 check('Kein Skript → Meldung', SIRF_WizardLinkSaveScript($remote, 0) !== '');
 SIRF_WizardLinkSaveScript($remote, $script);
+$apply();
 $GLOBALS['stub_scripts_run'] = [];
 $press($kD);
 $run = $GLOBALS['stub_scripts_run'][0] ?? null;
@@ -835,23 +849,41 @@ check('Taste-Variable wird trotzdem aktualisiert', IPS_GetVariable(varByIdent($r
 // Entfernen
 $items = (SIRF_WizardLinkCheckKey($remote, $kA) === '' ? json_decode(SIRF_WizardLinkKindItems($remote), true) : []);
 check('Mit Verknüpfung: „Bisher“ und „Entfernen“', count(end($items)['options']) === 3 && str_contains($items[0]['caption'], 'Licht Wohnzimmer'));
-check('Entfernen', SIRF_WizardLinkKind($remote, 'remove') === '' && !isset(json_decode(Stub::$instances[$remote]->__attrs()['Links'], true)[(string) $kA]));
+check('Entfernen (Entwurf)', SIRF_WizardLinkKind($remote, 'remove') === '' && !str_contains(Stub::$instances[$remote]->__formFields()['LinkList']['values'], 'Licht Wohnzimmer'));
+$apply();
 check('Referenz abgemeldet', !in_array($light, Stub::$instances[$remote]->__references(), true) && in_array($dim, Stub::$instances[$remote]->__references(), true));
 // Übersicht im Formular und Entfernen per Papierkorb
 $form = json_decode(Stub::Call($remote, 'GetConfigurationForm'), true);
-$ll = formItem($form['actions'], 'LinkList');
-check('Übersicht: Liste mit Papierkorb, nicht gespeichert', $ll['delete'] === true && $ll['loadValuesFromConfiguration'] === false && count($ll['values']) === 3);
-check('Übersicht: Überschrift mit Anzahl', str_contains(formItem($form['actions'], 'LinkPanel')['caption'], '3'));
+$ll = formItem($form['elements'], 'LinkList');
+check('Übersicht: Liste mit Papierkorb, Werte vom Modul', $ll['delete'] === true && $ll['loadValuesFromConfiguration'] === false && count($ll['values']) === 3);
+check('Übersicht: Überschrift mit Anzahl', str_contains(formItem($form['elements'], 'LinkPanel')['caption'], '3'));
+check('Übersicht: gespeichert werden nur Code und Einstellungen', array_column(array_filter($ll['columns'], fn ($c) => $c['save'] ?? false), 'name') === ['Code', 'Type', 'Target', 'Mode', 'Value', 'Min', 'Max', 'Text']);
 check('Tastenliste ohne eigene Spalte „Verknüpfung“', !in_array('Link', array_column(formItem($form['elements'], 'KeySelection')['columns'], 'name'), true));
 $LinkList = array_values(array_filter($ll['values'], fn ($r) => $r['Code'] === $kC))[0];   // so steht die gelöschte Zeile im Skript von onDelete
 $id = $remote;
 eval($ll['onDelete']);
-check('Papierkorb entfernt die Verknüpfung sofort', !isset(json_decode(Stub::$instances[$remote]->__attrs()['Links'], true)[(string) $kC]) && !in_array($knx, Stub::$instances[$remote]->__references(), true));
-check('Übersicht danach nachgezogen', count(json_decode(Stub::$instances[$remote]->__formFields()['LinkList']['values'], true)) === 2);
+Stub::$instances[$dev]->requested = [];
+$press($kC);
+check('Papierkorb: vor „Übernehmen“ noch aktiv (Verwerfen möglich)', Stub::$instances[$dev]->requested === [true]);
+Stub::Call($remote, 'GetConfigurationForm');   // „Verwerfen“ lädt das Formular neu
+check('Verwerfen: Verknüpfung wieder in der Übersicht', count(formItem(json_decode(Stub::Call($remote, 'GetConfigurationForm'), true)['elements'], 'LinkList')['values']) === 3);
+eval($ll['onDelete']);
+$rows = array_values(array_filter($ll['values'], fn ($r) => $r['Code'] !== $kC));   // Symcon nimmt die Zeile aus der Liste
+Stub::$instances[$remote]->__setFormField('LinkList', 'values', json_encode($rows));
+$apply();
+Stub::$instances[$dev]->requested = [];
+$press($kC);
+check('Nach „Übernehmen“ entfernt, Referenz abgemeldet', Stub::$instances[$dev]->requested === [] && !in_array($knx, Stub::$instances[$remote]->__references(), true));
 check('Entfernen ohne Verknüpfung: false', SIRF_RemoveLink($remote, 999) === false);
 // Ziel gelöscht → Warnung, kein Abbruch
 unset(Stub::$objects[$dim]);
 $press($kB);
+// Verknüpfungen aus Build 9–15 (Attribut) gelten weiter, bis die Liste einmal gespeichert ist
+$old = Stub::CreateInstance('TestRemote', ['RemoteID' => 201], $ctl);
+(function () use ($kA, $light) {
+    $this->WriteAttributeString('Links', json_encode([(string) $kA => ['Type' => 'variable', 'Target' => $light, 'Mode' => 'on']]));
+})->call(Stub::$instances[$old]);
+check('Alte Verknüpfungen (Attribut) werden übernommen', str_contains(json_encode(formItem(json_decode(Stub::Call($old, 'GetConfigurationForm'), true)['elements'], 'LinkList')['values']), (string) $light));
 check('Fehlendes Ziel: Warnung im Log', (bool) preg_grep('/WARNING.*(Dimmer|' . $dim . ')/', array_slice(Stub::$log, -5)) || (bool) preg_grep('/WARNING.*' . $dim . '/', Stub::$log));
 
 echo "12c Einrichtungsassistent\n";

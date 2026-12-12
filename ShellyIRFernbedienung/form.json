@@ -80,6 +80,96 @@
           ]
         }
       ]
+    },
+    {
+      "type": "ExpansionPanel",
+      "name": "LinkPanel",
+      "caption": "Links",
+      "items": [
+        {
+          "type": "Label",
+          "name": "LinkHint",
+          "caption": "What a key does directly when pressed. New or change: „Link keys“ below. Remove: bin at the end of the row. Like all settings, changes take effect with „Apply changes“."
+        },
+        {
+          "type": "List",
+          "name": "LinkList",
+          "rowCount": 6,
+          "add": false,
+          "delete": true,
+          "loadValuesFromConfiguration": false,
+          "onDelete": "SIRF_RemoveLink($id, (int) $LinkList['Code']);",
+          "columns": [
+            {
+              "caption": "Key",
+              "name": "Key",
+              "width": "200px"
+            },
+            {
+              "caption": "Link",
+              "name": "Link",
+              "width": "auto"
+            },
+            {
+              "caption": "Code",
+              "name": "Code",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            },
+            {
+              "caption": "Type",
+              "name": "Type",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            },
+            {
+              "caption": "Target",
+              "name": "Target",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            },
+            {
+              "caption": "Mode",
+              "name": "Mode",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            },
+            {
+              "caption": "Value",
+              "name": "Value",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            },
+            {
+              "caption": "Min",
+              "name": "Min",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            },
+            {
+              "caption": "Max",
+              "name": "Max",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            },
+            {
+              "caption": "Text",
+              "name": "Text",
+              "width": "80px",
+              "visible": false,
+              "save": true
+            }
+          ],
+          "values": []
+        }
+      ]
     }
   ],
   "actions": [
@@ -177,47 +267,6 @@
               }
             ]
           }
-        }
-      ]
-    },
-    {
-      "type": "ExpansionPanel",
-      "name": "LinkPanel",
-      "caption": "Links",
-      "expanded": true,
-      "items": [
-        {
-          "type": "Label",
-          "name": "LinkHint",
-          "caption": "What a key does directly when pressed. New or change: „Link keys“. Remove: bin at the end of the row – takes effect immediately."
-        },
-        {
-          "type": "List",
-          "name": "LinkList",
-          "rowCount": 6,
-          "add": false,
-          "delete": true,
-          "loadValuesFromConfiguration": false,
-          "onDelete": "SIRF_RemoveLink($id, (int) $LinkList['Code']);",
-          "columns": [
-            {
-              "caption": "Key",
-              "name": "Key",
-              "width": "200px"
-            },
-            {
-              "caption": "Link",
-              "name": "Link",
-              "width": "auto"
-            },
-            {
-              "caption": "Code",
-              "name": "Code",
-              "width": "80px",
-              "visible": false
-            }
-          ],
-          "values": []
         }
       ]
     },

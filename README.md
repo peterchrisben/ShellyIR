@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 15)
+Aktuelle Version: 1.0 (Build 16)
 
 ## Voraussetzungen
 
@@ -70,7 +70,7 @@ Damit eine Taste direkt etwas auslöst, braucht es kein Ereignis: **„Tasten ve
    - String: Text setzen
 5. **„Weiter“** verknüpft die nächste Taste, **„Fertig“** beendet.
 
-Die Verknüpfung gilt sofort (kein „Änderungen übernehmen“). Alle Verknüpfungen stehen in der Übersicht **„Verknüpfungen“** – mit Name und ID des Ziels, z. B. „Licht Wohnzimmer“ (12345) umschalten. Mit dem Papierkorb am Zeilenende wird eine Verknüpfung sofort entfernt; ändern geht über „Tasten verknüpfen“. Hat die Ziel-Variable eine Aktion (z. B. ein KNX-Licht), schaltet das Modul über die Aktion – das Gerät schaltet also wirklich. Ziele werden als Referenz angemeldet: Symcon warnt, bevor ein verknüpftes Skript oder eine verknüpfte Variable gelöscht wird. Fehlt ein Ziel, steht beim Drücken eine Warnung im Meldungsfenster. Die Tasten-Variable wird weiterhin bei jedem Druck aktualisiert, eigene Ereignisse funktionieren also weiter.
+Alle Verknüpfungen stehen in der Liste **„Verknüpfungen“** – mit Name und ID des Ziels, z. B. „Licht Wohnzimmer“ (12345) umschalten. Entfernen geht mit dem Papierkorb am Zeilenende, ändern über „Tasten verknüpfen“. Wie alle Einstellungen gelten neue, geänderte und entfernte Verknüpfungen erst mit **„Änderungen übernehmen“**; „Verwerfen“ nimmt sie zurück. Hat die Ziel-Variable eine Aktion (z. B. ein KNX-Licht), schaltet das Modul über die Aktion – das Gerät schaltet also wirklich. Ziele werden als Referenz angemeldet: Symcon warnt, bevor ein verknüpftes Skript oder eine verknüpfte Variable gelöscht wird. Fehlt ein Ziel, steht beim Drücken eine Warnung im Meldungsfenster. Die Tasten-Variable wird weiterhin bei jedem Druck aktualisiert, eigene Ereignisse funktionieren also weiter.
 
 ## Tasten senden
 
@@ -93,7 +93,6 @@ SIR_SendCode(23456 /* Controller */, 235);          // Taste nach ID im Gerät
 | `SIRF_SendKey(int $FernbedienungID, string $Name): bool` | Taste nach Namen senden (unabhängig von „Senden erlauben“) |
 | `SIRF_Refresh(int $FernbedienungID): bool` | Tasten neu aus dem Gerät lesen und Variablen anpassen |
 | `SIR_GetConnectionLog(int $ControllerID): string` | Verbindungsprotokoll als Text |
-| `SIRF_RemoveLink(int $FernbedienungID, int $Code): bool` | Verknüpfung einer Taste entfernen |
 | `SIRK_AddRemote(int $KonfiguratorID, string $Name): bool` | Neue, leere Fernbedienung im Gerät anlegen |
 
 Die Funktionen `SIR_Wizard…` und `SIRF_Wizard…` gehören zu den Assistenten und sind nicht für eigene Skripte gedacht.

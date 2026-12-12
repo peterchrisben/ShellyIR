@@ -31,6 +31,8 @@ class ShellyIRFernbedienung extends IPSModule
         $this->RegisterPropertyBoolean('AllowSend', false);
         // Auswahl der Tasten-Variablen: [{Show, Code}] – Tasten ohne Eintrag werden angelegt
         $this->RegisterPropertyString('KeySelection', '[]');
+        // Verknüpfungen (Liste „Verknüpfungen“) – leer = noch nie gespeichert, dann gilt das Attribut aus Build 9–15
+        $this->RegisterPropertyString('LinkList', '');
 
         // Zuletzt bekannte Fernbedienung und Tasten (auch ohne Verbindung zum Controller verfügbar)
         $this->RegisterAttributeString('Remote', '{}');
@@ -52,6 +54,7 @@ class ShellyIRFernbedienung extends IPSModule
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $this->WatchParentStatus();
+        $this->SetBuffer('LinkDraft', '');   // Entwurf verworfen bzw. gespeichert – ab jetzt gelten die gespeicherten
         $this->SyncLinkReferences();
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
@@ -169,6 +172,7 @@ class ShellyIRFernbedienung extends IPSModule
     public function GetConfigurationForm()
     {
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
+        $this->SetBuffer('LinkDraft', '');   // frisch geöffnet (auch nach „Verwerfen“): Entwurf = gespeicherter Stand
         $remote = $this->Remote();
         $fill = [
             'Overview'     => ['caption' => $this->OverviewText($remote)],

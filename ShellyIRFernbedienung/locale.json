@@ -101,7 +101,15 @@
       "set %s to %s": "%s auf %s setzen",
       "Links": "Verknüpfungen",
       "Links (%d)": "Verknüpfungen (%d)",
-      "What a key does directly when pressed. New or change: „Link keys“. Remove: bin at the end of the row – takes effect immediately.": "Was eine Taste beim Drücken direkt auslöst. Neu oder ändern: „Tasten verknüpfen“. Entfernen: Papierkorb am Zeilenende – gilt sofort."
+      "What a key does directly when pressed. New or change: „Link keys“ below. Remove: bin at the end of the row. Like all settings, changes take effect with „Apply changes“.": "Was eine Taste beim Drücken direkt auslöst. Neu oder ändern: „Tasten verknüpfen“ unten. Entfernen: Papierkorb am Zeilenende. Wie alle Einstellungen gilt das erst mit „Änderungen übernehmen“.",
+      "It takes effect with „Apply changes“ at the bottom of the form.": "Sie gilt nach „Änderungen übernehmen“ unten im Formular.",
+      "Key %d (missing)": "Taste %d (fehlt)",
+      "Type": "Typ",
+      "Target": "Ziel",
+      "Mode": "Modus",
+      "Value": "Wert",
+      "Min": "Min",
+      "Max": "Max"
     }
   }
 }

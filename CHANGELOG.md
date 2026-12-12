@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 16 (12.12.2026)
+
+#### Geändert
+- Verknüpfungen sind jetzt normale Einstellungen der Fernbedienung (Liste „Verknüpfungen“): Neue, geänderte und per Papierkorb entfernte Verknüpfungen gelten erst mit „Änderungen übernehmen“, „Verwerfen“ nimmt sie zurück. Bestehende Verknüpfungen werden übernommen.
+
 ### Build 15 (12.12.2026)
 
 #### Neu

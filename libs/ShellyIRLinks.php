@@ -6,9 +6,11 @@ declare(strict_types=1);
  * ShellyIR – Verknüpfungen: Was beim Druck auf eine Taste direkt passieren soll (Skript starten oder Variable ändern).
  * Autor: Peter Chrisben · Lizenz: CC BY-NC-SA 4.0
  *
- * Gespeichert im Attribut „Links“: {"<Code>": {"Type": "script"|"variable", "Target": ID, "Mode": …, "Value": …,
- * "Min": …, "Max": …, "Text": …}}. Eingerichtet wird über den Assistenten „Tasten verknüpfen“; die Verknüpfung gilt
- * sofort (kein „Änderungen übernehmen“), Ziele werden als Referenz angemeldet.
+ * Gespeichert in der Eigenschaft „LinkList“ (Liste „Verknüpfungen“ im Formular), je Zeile Code, Type ("script"|
+ * "variable"), Target, Mode, Value, Min, Max, Text. Wie alle Einstellungen gilt eine neue, geänderte oder gelöschte
+ * Verknüpfung erst mit „Änderungen übernehmen“ (Chris: Löschen muss sich verwerfen lassen). Bis dahin arbeitet der
+ * Assistent auf einem Entwurf (Buffer LinkDraft), der beim Öffnen des Formulars aus den gespeicherten Werten entsteht.
+ * Ältere Builds (9–15) speicherten im Attribut „Links“ – das wird gelesen, bis die Liste einmal gespeichert ist.
  *
  * Die Skripte des Assistenten sehen nur die Felder der eigenen Seite zuverlässig (an der Anlage: Taste aus Seite 1
  * kam auf Seite 5 nicht an). Deshalb merkt sich das Modul Taste und Variable selbst (Buffer LinkKey, LinkVariable).
@@ -16,6 +18,8 @@ declare(strict_types=1);
 trait ShellyIRLinks
 {
     // Modi je Variablentyp
+    private const LINK_FIELDS = ['Type', 'Target', 'Mode', 'Value', 'Min', 'Max', 'Text'];
+
     private static array $LINK_MODES = [
         VARIABLETYPE_BOOLEAN => ['toggle', 'on', 'off'],
         VARIABLETYPE_INTEGER => ['set', 'up', 'down'],
@@ -41,7 +45,7 @@ trait ShellyIRLinks
         $selected = ($index === false || !isset($codes[$index + 1])) ? $codes[0] : $codes[$index + 1];
         $options = [];
         foreach ($keys as $code => $key) {
-            $link = $this->Links()[(string) $code] ?? null;
+            $link = $this->DraftLinks()[(string) $code] ?? null;
             $options[] = ['caption' => (string) $key['name'] . ($link !== null ? ' → ' . $this->LinkText($link) : ''), 'value' => (int) $code];
         }
         return (string) json_encode([
@@ -63,7 +67,7 @@ trait ShellyIRLinks
     public function WizardLinkKindItems(): string
     {
         $Key = (int) $this->GetBuffer('LinkKey');
-        $link = $this->Links()[(string) $Key] ?? null;
+        $link = $this->DraftLinks()[(string) $Key] ?? null;
         $options = [
             ['caption' => $this->Translate('Change a variable (e.g. switch light, set scene)'), 'value' => 'variable'],
             ['caption' => $this->Translate('Run a script'), 'value' => 'script']
@@ -85,7 +89,7 @@ trait ShellyIRLinks
         if ($Kind !== 'remove') {
             return in_array($Kind, ['variable', 'script'], true) ? '' : $this->Translate('Please choose what should happen.');
         }
-        $links = $this->Links();
+        $links = $this->DraftLinks();
         unset($links[(string) $Key]);
         $this->SaveLinks($links, $Key, $this->T('The link of „%s“ is removed.', $this->KeyName($Key)));
         return '';
@@ -94,7 +98,7 @@ trait ShellyIRLinks
     public function WizardLinkScriptItems(): string
     {
         $Key = (int) $this->GetBuffer('LinkKey');
-        $link = $this->Links()[(string) $Key] ?? [];
+        $link = $this->DraftLinks()[(string) $Key] ?? [];
         return (string) json_encode([
             ['type' => 'Label', 'caption' => $this->Translate('The script receives REMOTE, KEY, CODE and INSTANCE in $_IPS.')],
             ['type' => 'SelectScript', 'name' => 'LinkScript', 'caption' => $this->Translate('Script'), 'width' => '100%',
@@ -109,7 +113,7 @@ trait ShellyIRLinks
             return $this->Translate('Please choose a script.');
         }
         $link = ['Type' => 'script', 'Target' => $Script];
-        $links = $this->Links();
+        $links = $this->DraftLinks();
         $links[(string) $Key] = $link;
         $this->SaveLinks($links, $Key, $this->T('„%s“ → %s', $this->KeyName($Key), $this->LinkText($link)));
         return '';
@@ -118,7 +122,7 @@ trait ShellyIRLinks
     public function WizardLinkVariableItems(): string
     {
         $Key = (int) $this->GetBuffer('LinkKey');
-        $link = $this->Links()[(string) $Key] ?? [];
+        $link = $this->DraftLinks()[(string) $Key] ?? [];
         return (string) json_encode([
             ['type' => 'Label', 'caption' => $this->Translate('If the variable has an action (e.g. a KNX light), the device is switched.')],
             ['type' => 'SelectVariable', 'name' => 'LinkVariable', 'caption' => $this->Translate('Variable'), 'width' => '100%',
@@ -144,7 +148,7 @@ trait ShellyIRLinks
         $Key = (int) $this->GetBuffer('LinkKey');
         $Variable = (int) $this->GetBuffer('LinkVariable');
         $type = IPS_VariableExists($Variable) ? IPS_GetVariable($Variable)['VariableType'] : VARIABLETYPE_BOOLEAN;
-        $link = $this->Links()[(string) $Key] ?? [];
+        $link = $this->DraftLinks()[(string) $Key] ?? [];
         $same = ($link['Type'] ?? '') === 'variable' && (int) $link['Target'] === $Variable;
         $modes = self::$LINK_MODES[$type];
         $mode = $same && in_array($link['Mode'] ?? '', $modes, true) ? $link['Mode'] : $modes[0];
@@ -198,7 +202,7 @@ trait ShellyIRLinks
         } elseif ($type === VARIABLETYPE_STRING) {
             $link['Text'] = $Text;
         }
-        $links = $this->Links();
+        $links = $this->DraftLinks();
         $links[(string) $Key] = $link;
         $this->SaveLinks($links, $Key, $this->T('„%s“ → %s', $this->KeyName($Key), $this->LinkText($link)));
         return '';
@@ -209,36 +213,46 @@ trait ShellyIRLinks
     {
         return (string) json_encode([
             ['type' => 'Label', 'caption' => $this->GetBuffer('LinkDone')],
+            ['type' => 'Label', 'caption' => $this->Translate('It takes effect with „Apply changes“ at the bottom of the form.')],
             ['type' => 'Label', 'caption' => $this->Translate('Click „Next“ to link another key, otherwise „Done“.')]
         ]);
     }
 
     // ---------------------------------------------------------- Übersicht im Formular
 
-    /** Verknüpfung einer Taste entfernen (Papierkorb in der Übersicht „Verknüpfungen“) – gilt sofort. */
+    /**
+     * Papierkorb in der Liste „Verknüpfungen“: Symcon nimmt die Zeile aus der Liste, gespeichert wird mit
+     * „Änderungen übernehmen“ („Verwerfen“ holt sie zurück). Hier nur den Entwurf des Assistenten nachziehen.
+     */
     public function RemoveLink(int $Code): bool
     {
-        $links = $this->Links();
+        $links = $this->DraftLinks();
         if (!isset($links[(string) $Code])) {
-            $this->RefreshForm();
             return false;
         }
         unset($links[(string) $Code]);
-        $this->WriteAttributeString('Links', (string) json_encode($links));
-        $this->SendDebug('Verknüpfung', 'Entfernt: Taste ' . $Code, 0);
-        $this->SyncLinkReferences();
-        $this->RefreshForm();
+        $this->SetBuffer('LinkDraft', (string) json_encode($links));
+        $this->UpdateFormField('LinkPanel', 'caption', $this->LinkPanelCaption());
         return true;
     }
 
-    /** Zeilen der Übersicht „Verknüpfungen“, in der Reihenfolge der Tasten. */
+    /** Zeilen der Liste „Verknüpfungen“ (Entwurf), in der Reihenfolge der Tasten; Key/Link nur zur Anzeige. */
     private function LinkRows(): array
     {
-        $links = $this->Links();
+        $links = $this->DraftLinks();
         $rows = [];
         foreach (array_keys($this->Remote()['keys'] ?? []) as $code) {
-            if (isset($links[(string) $code])) {
-                $rows[] = ['Key' => $this->KeyName((int) $code), 'Link' => $this->LinkText($links[(string) $code]), 'Code' => (int) $code];
+            $link = $links[(string) $code] ?? null;
+            if ($link !== null) {
+                $rows[] = ['Key' => $this->KeyName((int) $code), 'Link' => $this->LinkText($link), 'Code' => (int) $code]
+                    + $link + array_fill_keys(self::LINK_FIELDS, '');
+            }
+        }
+        // Verknüpfungen von Tasten, die es nicht mehr gibt, bleiben erhalten (Taste kann wieder angelernt werden)
+        foreach ($links as $code => $link) {
+            if (!isset($this->Remote()['keys'][(string) $code])) {
+                $rows[] = ['Key' => $this->T('Key %d (missing)', (int) $code), 'Link' => $this->LinkText($link), 'Code' => (int) $code]
+                    + $link + array_fill_keys(self::LINK_FIELDS, '');
             }
         }
         return $rows;
@@ -246,7 +260,7 @@ trait ShellyIRLinks
 
     private function LinkPanelCaption(): string
     {
-        return $this->T('Links (%d)', count($this->LinkRows()));
+        return $this->T('Links (%d)', count($this->DraftLinks()));
     }
 
     // ---------------------------------------------------------- Ausführen
@@ -303,20 +317,39 @@ trait ShellyIRLinks
 
     // ---------------------------------------------------------- Hilfen
 
+    /** Gespeicherte Verknüpfungen (gelten beim Drücken): Code => [Type, Target, Mode, Value, Min, Max, Text]. */
     private function Links(): array
     {
-        $links = json_decode($this->ReadAttributeString('Links'), true);
-        return is_array($links) ? $links : [];
+        $saved = $this->ReadPropertyString('LinkList');
+        if ($saved === '') {
+            // noch nie gespeichert: Verknüpfungen aus Build 9–15 (Attribut) übernehmen
+            $links = json_decode($this->ReadAttributeString('Links'), true);
+            return is_array($links) ? $links : [];
+        }
+        $links = [];
+        foreach (json_decode($saved, true) ?: [] as $row) {
+            if (isset($row['Code'], $row['Type'], $row['Target'])) {
+                $links[(string) (int) $row['Code']] = array_intersect_key($row, array_flip(self::LINK_FIELDS));
+            }
+        }
+        return $links;
     }
 
-    /** Speichern, Ziele als Referenz anmelden, Text für die Seite „Gespeichert“ merken, offenes Formular nachziehen. */
+    /** Entwurf im offenen Formular (Assistent, Papierkorb) – ohne Entwurf die gespeicherten Verknüpfungen. */
+    private function DraftLinks(): array
+    {
+        $draft = json_decode($this->GetBuffer('LinkDraft'), true);
+        return is_array($draft) ? $draft : $this->Links();
+    }
+
+    /** Entwurf merken, Text für die Seite „Gespeichert“, Liste im offenen Formular nachziehen (gespeichert wird mit „Änderungen übernehmen“). */
     private function SaveLinks(array $links, int $code, string $doneText): void
     {
-        $this->WriteAttributeString('Links', (string) json_encode($links));
+        $this->SetBuffer('LinkDraft', (string) json_encode($links));
         $this->SetBuffer('LinkLast', (string) $code);
         $this->SetBuffer('LinkDone', $doneText);
-        $this->SyncLinkReferences();
-        $this->RefreshForm();
+        $this->UpdateFormField('LinkList', 'values', (string) json_encode($this->LinkRows()));
+        $this->UpdateFormField('LinkPanel', 'caption', $this->LinkPanelCaption());
     }
 
     /** Ziele aller Verknüpfungen als Referenz anmelden – Symcon warnt dann beim Löschen eines Ziels. */
