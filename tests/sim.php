@@ -636,7 +636,12 @@ foreach (Stub::$objects as $oid => $o) {
 }
 check('Variable sofort angelegt', $v !== null);
 $items = json_decode(SIRF_WizardStoredItems($remote), true);
-check('Seite „Gespeichert“ mit Auswahl', str_contains($items[0]['caption'], 'Szene Kino') && $items[1]['name'] === 'WizardAgain' && $items[1]['value'] === 'next');
+check('Seite „Gespeichert“ ohne Auswahl, nur Hinweis', str_contains($items[0]['caption'], 'Szene Kino') && count($items) === 2 && $items[1]['type'] === 'Label');
+$ff = Stub::$instances[$remote]->__formFields();
+check('Offenes Formular: Tastenliste nachgezogen', str_contains($ff['KeySelection']['values'] ?? '', 'Szene Kino'));
+check('Offenes Formular: Test senden und Überblick nachgezogen', str_contains($ff['TestKey']['options'] ?? '', 'Szene Kino') && isset($ff['Overview']['caption']));
+$lw = json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'][0]['popup'];
+check('Assistent: „Fertig“ schließt, „Weiter“ führt zur nächsten Taste', $lw['closeCaption'] === 'Done' && end($lw['pages'])['nextPage'] === 'press');
 // bekannte Taste
 FakeShelly::$onPause = $pressRaw(FakeShelly::WaipuPower(), '{"method":"NotifyEvent","params":{"events":[{"component":"ircode:235","id":235,"event":"receive","hold":false,"ts":2}]}}');
 SIRF_WizardListen($remote);

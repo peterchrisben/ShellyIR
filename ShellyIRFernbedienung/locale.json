@@ -36,13 +36,10 @@
       "%s Press „Next“ again and then the key within %d seconds.": "%s Noch einmal auf „Weiter“ klicken und dann innerhalb von %d Sekunden die Taste drücken.",
       "A key „%s“ already exists on this remote.": "Auf dieser Fernbedienung gibt es schon eine Taste „%s“.",
       "Click „Next“ and then press the key on the remote within 15 seconds – briefly, do not hold it.": "Auf „Weiter“ klicken und dann innerhalb von 15 Sekunden die Taste auf der Fernbedienung drücken – kurz, nicht festhalten.",
-      "Close": "Schließen",
       "Done": "Fertig",
       "Learn keys": "Tasten anlernen",
-      "Learn the next key": "Nächste Taste anlernen",
       "Name": "Name",
       "Name of the key": "Name der Taste",
-      "Next": "Wie geht es weiter?",
       "No signal received.": "Kein Signal empfangen.",
       "Please enter a name for the key.": "Bitte einen Namen für die Taste eingeben.",
       "Point the remote at the Shelly IR Controller.": "Richte die Fernbedienung auf den Shelly IR Controller.",
@@ -52,7 +49,8 @@
       "Stored": "Gespeichert",
       "Storing failed: %s": "Speichern fehlgeschlagen: %s",
       "This key is already stored as „%s“ (remote %s). You can store it here under its own name anyway.": "Diese Taste ist schon als „%s“ gespeichert (Fernbedienung %s). Du kannst sie hier trotzdem unter eigenem Namen speichern.",
-      "„%s“ is stored in the device – the variable is created.": "„%s“ ist im Gerät gespeichert – die Variable ist angelegt."
+      "„%s“ is stored in the device – the variable is created.": "„%s“ ist im Gerät gespeichert – die Variable ist angelegt.",
+      "Click „Next“ to learn another key, otherwise „Done“.": "Für die nächste Taste auf „Weiter“ klicken, sonst „Fertig“."
     }
   }
 }

@@ -89,7 +89,7 @@
       "caption": "Learn keys",
       "popup": {
         "caption": "Learn keys",
-        "closeCaption": "Close",
+        "closeCaption": "Done",
         "pages": [
           {
             "name": "press",
@@ -118,7 +118,7 @@
             "name": "stored",
             "caption": "Stored",
             "items": "return json_decode(SIRF_WizardStoredItems($id), true);",
-            "nextPage": "return $WizardAgain == 'next' ? 'press' : -1;"
+            "nextPage": "press"
           }
         ]
       }

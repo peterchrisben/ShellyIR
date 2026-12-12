@@ -2,6 +2,14 @@
 
 ## Version 1.0
 
+### Build 7 (12.12.2026)
+
+#### Geändert
+- Anlern-Assistent: Auf der Seite „Gespeichert“ keine Auswahlliste mehr – „Weiter“ lernt die nächste Taste an, „Fertig“ beendet.
+
+#### Behoben
+- Nach dem Anlernen und nach „Tasten neu aus dem Gerät lesen“ zeigte das offene Formular die neue Taste erst nach dem Neuöffnen (Tastenliste, Überblick, Test senden). Es wird jetzt sofort nachgezogen.
+
 ### Build 6 (12.12.2026)
 
 #### Behoben

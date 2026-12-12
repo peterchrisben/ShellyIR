@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 6)
+Aktuelle Version: 1.0 (Build 7)
 
 ## Voraussetzungen
 
@@ -51,7 +51,7 @@ In der Fernbedienung öffnet **„Tasten anlernen“** einen Assistenten:
 
 1. Fernbedienung auf den Shelly richten, **„Weiter“** klicken und innerhalb von 15 Sekunden die Taste kurz drücken.
 2. Der Assistent zeigt, was er empfangen hat (z. B. „NEC 00BF / 12“). Ist die Taste schon in einer Fernbedienung gespeichert, sagt er es. Namen eingeben → **„Weiter“** speichert die Taste im Gerät, die Variable wird sofort angelegt.
-3. „Nächste Taste anlernen“ oder „Fertig“.
+3. **„Weiter“** für die nächste Taste, **„Fertig“** zum Beenden. Die neue Taste steht sofort in der Liste „Tasten mit Variable“.
 
 Hält man die Taste gedrückt, wird nur der erste Teil des Signals gespeichert – so wie beim Anlernen in der Weboberfläche. Für das Anlernen schaltet der Controller im Gerät die Meldung von Rohsignalen ein, falls sie aus ist (steht dann im Meldungsfenster).
 

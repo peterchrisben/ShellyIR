@@ -119,6 +119,7 @@ class ShellyIRFernbedienung extends IPSModule
                 // Fernbedienung im Gerät geändert (Taste angelernt, umbenannt, gelöscht)
                 $this->LoadRemote();
                 $this->UpdateVariables();
+                $this->RefreshForm();
                 break;
         }
         return '';
@@ -173,6 +174,15 @@ class ShellyIRFernbedienung extends IPSModule
         return json_encode(ShellyIRVersion::Append($form));
     }
 
+    /** Offenes Formular nachziehen (Überblick, Tastenliste, Test senden) – ohne Neuladen, damit ein offener Assistent bleibt. */
+    private function RefreshForm(): void
+    {
+        $remote = $this->Remote();
+        $this->UpdateFormField('Overview', 'caption', $this->OverviewText($remote));
+        $this->UpdateFormField('KeySelection', 'values', json_encode($this->SelectionRows(null)));
+        $this->UpdateFormField('TestKey', 'options', json_encode($this->KeyOptions($remote)));
+    }
+
     /** Felder per Name füllen – auch in ExpansionPanel und RowLayout. */
     private static function FillForm(array $items, array $fill): array
     {
@@ -207,6 +217,7 @@ class ShellyIRFernbedienung extends IPSModule
     {
         $ok = $this->LoadRemote(true);
         $this->UpdateVariables();
+        $this->RefreshForm();
         return $ok;
     }
 
@@ -286,18 +297,16 @@ class ShellyIRFernbedienung extends IPSModule
         $this->SendDebug('Anlernen', 'Gespeichert: ' . $name . ' (' . (int) ($answer['Code'] ?? 0) . ')', 0);
         $this->LoadRemote();
         $this->UpdateVariables();
+        $this->RefreshForm();
         return '';
     }
 
-    /** Seite „Gespeichert“: Bestätigung und Auswahl „nächste Taste / fertig“. */
+    /** Seite „Gespeichert“: Bestätigung; „Weiter“ führt zur nächsten Taste, „Fertig“ (Schließen-Knopf) beendet. */
     public function WizardStoredItems(): string
     {
         return (string) json_encode([
             ['type' => 'Label', 'caption' => $this->T('„%s“ is stored in the device – the variable is created.', $this->GetBuffer('Stored'))],
-            ['type' => 'Select', 'name' => 'WizardAgain', 'caption' => $this->Translate('Next'), 'value' => 'next', 'options' => [
-                ['caption' => $this->Translate('Learn the next key'), 'value' => 'next'],
-                ['caption' => $this->Translate('Done'), 'value' => 'done']
-            ]]
+            ['type' => 'Label', 'caption' => $this->Translate('Click „Next“ to learn another key, otherwise „Done“.')]
         ]);
     }
 
