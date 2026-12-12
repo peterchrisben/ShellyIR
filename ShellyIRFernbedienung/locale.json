@@ -31,7 +31,8 @@
       "Please create this instance with the ShellyIR Konfigurator.": "Bitte diese Instanz über den ShellyIR Konfigurator anlegen.",
       "Remote not known yet – is the ShellyIR Controller connected?": "Fernbedienung noch nicht bekannt – ist der ShellyIR Controller verbunden?",
       "%s · %d keys": "%s · %d Tasten",
-      "no longer stored in the device": "im Gerät nicht mehr gespeichert"
+      "no longer stored in the device": "im Gerät nicht mehr gespeichert",
+      "Last sent": "Zuletzt gesendet"
     }
   }
 }

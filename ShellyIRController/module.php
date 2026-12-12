@@ -41,8 +41,8 @@ class ShellyIRController extends IPSModule
         $this->RegisterTimer('Connect', 0, 'IPS_RequestAction($_IPS["TARGET"], "Connect", "");');
         $this->RegisterTimer('KeepAlive', 0, 'IPS_RequestAction($_IPS["TARGET"], "KeepAlive", "");');
         $this->RegisterTimer('Reload', 0, 'IPS_RequestAction($_IPS["TARGET"], "Reload", "");');
-
-        $this->RequireParent(ShellyIRGuid::CLIENT_SOCKET);
+        // Den Client Socket legt der Controller erst an, wenn eine Adresse eingetragen ist (ApplyChanges) –
+        // sonst zeigt Symcon beim Anlegen einen leeren Client Socket zum Wegklicken (Chris, 12.12.2026).
     }
 
     public function ApplyChanges()
@@ -57,13 +57,14 @@ class ShellyIRController extends IPSModule
             return;
         }
 
-        $this->RegisterParent();
-        $this->ResetConnection();
-
         if ($this->Host() === '') {
+            $this->ResetConnection();
             $this->SetStatusIfChanged(IS_INACTIVE);
             return;
         }
+        $this->RequireParent(ShellyIRGuid::CLIENT_SOCKET);   // legt den Client Socket an, falls noch keiner verbunden ist
+        $this->RegisterParent();
+        $this->ResetConnection();
         $this->ConnectSoon();
     }
 
@@ -100,7 +101,29 @@ class ShellyIRController extends IPSModule
     public function GetConfigurationForm()
     {
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
-        $form['actions'][0]['caption'] = $this->OverviewText();
+        foreach ($form['actions'] as &$item) {
+            if (($item['name'] ?? '') === 'Overview') {
+                $item['caption'] = $this->OverviewText();
+            } elseif (($item['name'] ?? '') === 'SetupWizard') {
+                // Einrichtungsassistent öffnet sich von selbst, solange keine Adresse eingetragen ist;
+                // bei „Einrichtung starten“ stehen die gespeicherten Werte schon drin
+                $item['visible'] = $this->Host() === '';
+                foreach ($item['popup']['pages'] as &$page) {
+                    if (is_array($page['items'])) {
+                        foreach ($page['items'] as &$field) {
+                            if (($field['name'] ?? '') === 'WizardHost') {
+                                $field['value'] = $this->Host();
+                            } elseif (($field['name'] ?? '') === 'WizardPassword') {
+                                $field['value'] = $this->ReadPropertyString('Password');
+                            }
+                        }
+                        unset($field);
+                    }
+                }
+                unset($page);
+            }
+        }
+        unset($item);
         return json_encode(ShellyIRVersion::Append($form));
     }
 
@@ -116,6 +139,9 @@ class ShellyIRController extends IPSModule
             case 'Reload':
                 $this->SetTimerInterval('Reload', 0);
                 $this->LoadInventory();
+                break;
+            case 'OpenWizard':
+                $this->UpdateFormField('SetupWizard', 'visible', true);
                 break;
             case 'ReloadButton':
                 $this->UpdateFormField('Result', 'caption', $this->Translate('Reading remotes …'));
@@ -144,6 +170,107 @@ class ShellyIRController extends IPSModule
             $this->LogMessage($this->T('Sending key %d failed: %s', $CodeID, $this->ErrorText($res)), KL_WARNING);
         }
         return $res['ok'];
+    }
+
+    // ------------------------------------------------ Einrichtungsassistent
+    // Die Skripte des Assistenten laufen außerhalb des Moduls (Symcon 9.1) und rufen diese Funktionen auf.
+
+    /** Seite „Gerät“: Adresse und Passwort prüfen. Leer = in Ordnung, sonst die Fehlermeldung für den Assistenten. */
+    public function WizardCheck(string $Host, string $Password): string
+    {
+        $host = trim($Host);
+        if ($host === '') {
+            return $this->Translate('Please enter the IP address of the device.');
+        }
+        $info = $this->RpcTo($host, '', 'Shelly.GetDeviceInfo', [], 5);
+        if (!$info['ok']) {
+            return $info['err'] === 'offline'
+                ? $this->T('No answer from %s – is the address correct and the device switched on?', $host)
+                : $this->T('%s is not a Shelly (Gen2 or newer): %s', $host, $this->ErrorText($info));
+        }
+        $ir = $this->RpcTo($host, $Password, 'IR.GetConfig', [], 5);
+        if (!$ir['ok']) {
+            switch ($ir['err']) {
+                case 'auth_missing':
+                    return $this->Translate('The device is password protected – please enter the password.');
+                case 'auth_wrong':
+                    return $this->Translate('The device rejected the password.');
+            }
+            return $this->T('%s is a Shelly, but not an IR Controller (%s).', $host, (string) ($info['result']['model'] ?? '?'));
+        }
+        return '';
+    }
+
+    /** Seite „Gerät“ bestätigt: Werte in die Felder des Formulars übernehmen (gespeichert wird mit „Änderungen übernehmen“). */
+    public function WizardApply(string $Host, string $Password): void
+    {
+        $this->UpdateFormField('Host', 'value', trim($Host));
+        $this->UpdateFormField('Password', 'value', $Password);
+    }
+
+    /** „Zurück“ auf der Seite „Gerät“: gespeicherte Werte wieder ins Formular. */
+    public function WizardRevert(): void
+    {
+        $this->UpdateFormField('Host', 'value', $this->ReadPropertyString('Host'));
+        $this->UpdateFormField('Password', 'value', $this->ReadPropertyString('Password'));
+    }
+
+    /** Seite „Gefunden“: Felder der Seite als JSON (Gerät, Fernbedienungen, Haken „Konfigurator anlegen“). */
+    public function WizardSummary(string $Host, string $Password): string
+    {
+        $host = trim($Host);
+        $items = [];
+        $info = $this->RpcTo($host, '', 'Shelly.GetDeviceInfo', [], 5);
+        if ($info['ok'] && is_array($info['result'])) {
+            $r = $info['result'];
+            $name = (string) ($r['name'] ?? '') !== '' ? $r['name'] . ' (' . ($r['id'] ?? '') . ')' : (string) ($r['id'] ?? $host);
+            $items[] = ['type' => 'Label', 'caption' => $this->T('Found: %s · Firmware %s', $name, (string) ($r['ver'] ?? '?'))];
+        }
+        $inventory = $this->ReadInventory($host, $Password);
+        if ($inventory === null) {
+            $items[] = ['type' => 'Label', 'caption' => $this->Translate('The list of remotes could not be read – see debug output.')];
+        } elseif (count($inventory['devices']) === 0) {
+            $items[] = ['type' => 'Label', 'caption' => $this->Translate('No remotes are stored in the device yet. Learn or import them in the web interface of the device – they appear in Symcon automatically.')];
+        } else {
+            $names = array_map(static fn ($d) => $d['name'], $inventory['devices']);
+            $items[] = ['type' => 'Label', 'caption' => $this->T('%d remotes, %d keys: %s', count($inventory['devices']), count($inventory['codes']), implode(', ', $names))];
+        }
+        $items[] = ['type' => 'Label', 'caption' => $this->Translate('The remotes are created as instances with the ShellyIR Konfigurator.')];
+        if ($this->ConfiguratorID() > 0) {
+            $items[] = ['type' => 'Label', 'caption' => $this->Translate('A ShellyIR Konfigurator is already connected to this controller.')];
+            $items[] = ['type' => 'CheckBox', 'name' => 'WizardConfigurator', 'caption' => $this->Translate('Create ShellyIR Konfigurator now'), 'value' => false, 'visible' => false];
+        } else {
+            $items[] = ['type' => 'CheckBox', 'name' => 'WizardConfigurator', 'caption' => $this->Translate('Create ShellyIR Konfigurator now'), 'value' => true];
+        }
+        return (string) json_encode($items);
+    }
+
+    /** Letzte Seite bestätigt: auf Wunsch den Konfigurator anlegen und mit diesem Controller verbinden. */
+    public function WizardFinish(bool $CreateConfigurator): void
+    {
+        if (!$CreateConfigurator || $this->ConfiguratorID() > 0) {
+            return;
+        }
+        $id = IPS_CreateInstance(ShellyIRGuid::CONFIGURATOR);
+        IPS_SetName($id, 'ShellyIR Konfigurator');
+        if (IPS_GetInstance($id)['ConnectionID'] !== $this->InstanceID) {
+            if (IPS_GetInstance($id)['ConnectionID'] > 0) {
+                IPS_DisconnectInstance($id);
+            }
+            IPS_ConnectInstance($id, $this->InstanceID);
+        }
+        $this->SendDebug('Assistent', 'Konfigurator ' . $id . ' angelegt', 0);
+    }
+
+    /** Konfigurator, der mit diesem Controller verbunden ist (0 = keiner). */
+    private function ConfiguratorID(): int
+    {
+        foreach (IPS_GetInstanceListByModuleID(ShellyIRGuid::CONFIGURATOR) as $id) {
+            if (IPS_GetInstance($id)['ConnectionID'] === $this->InstanceID) {
+                return $id;
+            }
+        }
+        return 0;
     }
 
     // ---------------------------------------------- Datenfluss zu den Kindern
@@ -309,7 +436,11 @@ class ShellyIRController extends IPSModule
             return;
         }
         if (str_starts_with($component, 'ircode:') && $name === 'emit') {
+            // Gesendet – egal von wo (Symcon, Weboberfläche, App, Automation im Gerät)
+            $codeID = (int) ($event['id'] ?? substr($component, 7));
+            $device = (int) ($this->Inventory()['codes'][(string) $codeID]['device'] ?? 0);
             $this->SendDebug('Gesendet', $component, 0);
+            $this->SendDataToChildren(json_encode(['DataID' => ShellyIRGuid::TO_DEVICE, 'Event' => 'emit', 'Device' => $device, 'Code' => $codeID]));
             return;
         }
         $this->SendDebug('Ereignis', json_encode($event), 0);
@@ -474,6 +605,7 @@ class ShellyIRController extends IPSModule
             $info = array_intersect_key($message['result'], array_flip(['name', 'id', 'model', 'app', 'ver', 'gen']));
             if (json_encode($info) !== $this->ReadAttributeString('DeviceInfo')) {
                 $this->WriteAttributeString('DeviceInfo', (string) json_encode($info));
+                $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
             }
         }
     }
@@ -620,35 +752,45 @@ class ShellyIRController extends IPSModule
             return false;
         }
         try {
-            $devices = [];
-            $codes = [];
-            $offset = 0;
-            for ($page = 0; $page < self::PAGES_MAX; $page++) {
-                $res = $this->Rpc('Shelly.GetComponents', ['offset' => $offset, 'dynamic_only' => true, 'include' => ['config']], 10);
-                if (!$res['ok'] || !is_array($res['result'])) {
-                    $this->SendDebug('Fernbedienungen', 'Lesen fehlgeschlagen: ' . $this->ErrorText($res), 0);
-                    return false;
-                }
-                $components = $res['result']['components'] ?? [];
-                foreach ($components as $comp) {
-                    $this->AddComponent($comp, $devices, $codes);
-                }
-                $offset += count($components);
-                if (count($components) === 0 || $offset >= (int) ($res['result']['total'] ?? 0)) {
-                    break;
-                }
+            $new = $this->ReadInventory($this->Host(), $this->ReadPropertyString('Password'));
+            if ($new === null) {
+                return false;
             }
-            ksort($devices);
-            ksort($codes);
-            $new = ['devices' => $devices, 'codes' => $codes];
             $old = $this->Inventory();
             $this->WriteAttributeString('Inventory', (string) json_encode($new));
-            $this->SendDebug('Fernbedienungen', count($devices) . ' Fernbedienungen, ' . count($codes) . ' Tasten', 0);
+            $this->SendDebug('Fernbedienungen', count($new['devices']) . ' Fernbedienungen, ' . count($new['codes']) . ' Tasten', 0);
             $this->NotifyChanged($old, $new);
+            $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
             return true;
         } finally {
             IPS_SemaphoreLeave($key);
         }
+    }
+
+    /** @return array{devices:array,codes:array}|null */
+    private function ReadInventory(string $host, string $password): ?array
+    {
+        $devices = [];
+        $codes = [];
+        $offset = 0;
+        for ($page = 0; $page < self::PAGES_MAX; $page++) {
+            $res = $this->RpcTo($host, $password, 'Shelly.GetComponents', ['offset' => $offset, 'dynamic_only' => true, 'include' => ['config']], 10);
+            if (!$res['ok'] || !is_array($res['result'])) {
+                $this->SendDebug('Fernbedienungen', 'Lesen fehlgeschlagen: ' . $this->ErrorText($res), 0);
+                return null;
+            }
+            $components = $res['result']['components'] ?? [];
+            foreach ($components as $comp) {
+                $this->AddComponent($comp, $devices, $codes);
+            }
+            $offset += count($components);
+            if (count($components) === 0 || $offset >= (int) ($res['result']['total'] ?? 0)) {
+                break;
+            }
+        }
+        ksort($devices);
+        ksort($codes);
+        return ['devices' => $devices, 'codes' => $codes];
     }
 
     private function AddComponent(array $comp, array &$devices, array &$codes): void
@@ -705,7 +847,12 @@ class ShellyIRController extends IPSModule
      */
     private function Rpc(string $method, array $params = [], int $timeout = 5): array
     {
-        $host = $this->Host();
+        return $this->RpcTo($this->Host(), $this->ReadPropertyString('Password'), $method, $params, $timeout);
+    }
+
+    /** @return array{ok:bool,result:mixed,err:string,msg:string} */
+    private function RpcTo(string $host, string $password, string $method, array $params = [], int $timeout = 5): array
+    {
         if ($host === '') {
             return ['ok' => false, 'result' => null, 'err' => 'config', 'msg' => ''];
         }
@@ -717,7 +864,6 @@ class ShellyIRController extends IPSModule
         $body = (string) json_encode($frame);
         $res = $this->HttpPost($url, $body, [], $timeout);
         if ($res['code'] === 401) {
-            $password = $this->ReadPropertyString('Password');
             if ($password === '') {
                 return ['ok' => false, 'result' => null, 'err' => 'auth_missing', 'msg' => ''];
             }

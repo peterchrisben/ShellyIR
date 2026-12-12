@@ -1,7 +1,12 @@
 {
-  "elements": [],
+  "elements": [
+    {
+      "type": "Label",
+      "name": "Overview",
+      "caption": ""
+    }
+  ],
   "actions": [
-    { "type": "Label", "name": "Overview", "caption": "" },
     {
       "type": "Configurator",
       "name": "Remotes",
@@ -9,12 +14,31 @@
       "rowCount": 10,
       "add": false,
       "delete": true,
-      "sort": { "column": "name", "direction": "ascending" },
+      "sort": {
+        "column": "name",
+        "direction": "ascending"
+      },
       "columns": [
-        { "caption": "Name", "name": "name", "width": "auto" },
-        { "caption": "Type", "name": "type", "width": "140px" },
-        { "caption": "Keys", "name": "keys", "width": "80px" },
-        { "caption": "ID", "name": "remote", "width": "70px" }
+        {
+          "caption": "Name",
+          "name": "name",
+          "width": "auto"
+        },
+        {
+          "caption": "Type",
+          "name": "type",
+          "width": "220px"
+        },
+        {
+          "caption": "Keys",
+          "name": "keys",
+          "width": "80px"
+        },
+        {
+          "caption": "ID",
+          "name": "remote",
+          "width": "70px"
+        }
       ],
       "values": []
     }

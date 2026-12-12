@@ -17,6 +17,7 @@ class ShellyIRFernbedienung extends IPSModule
     private const STATUS_NOT_IN_DEVICE = 201;
     private const KEY_PREFIX = 'Key';
     private const POSITION_FIRST_KEY = 10;
+    private const SENT_ECHO_SECONDS = 3;   // so lange gilt die Meldung „gesendet“ des Geräts als Echo des eigenen Sendens
 
     public function Create()
     {
@@ -46,6 +47,8 @@ class ShellyIRFernbedienung extends IPSModule
         $this->SetReceiveDataFilter('.*"Device":' . $remoteID . '[,}].*');
 
         $this->RegisterVariableString('LastKey', $this->Translate('Last key'), '', 1);
+        // Gesendete Tasten getrennt von den empfangenen: Ereignisse auf den Tasten-Variablen reagieren nur auf die echte Fernbedienung
+        $this->RegisterVariableString('LastSent', $this->Translate('Last sent'), '', 2);
 
         if ($remoteID === 0) {
             $this->SetStatus(IS_INACTIVE);
@@ -71,6 +74,9 @@ class ShellyIRFernbedienung extends IPSModule
         switch ($data['Event'] ?? '') {
             case 'receive':
                 $this->KeyPressed((int) $data['Code']);
+                break;
+            case 'emit':
+                $this->KeySent((int) $data['Code']);
                 break;
             case 'inventory':
                 // Fernbedienung im Gerät geändert (Taste angelernt, umbenannt, gelöscht)
@@ -175,11 +181,26 @@ class ShellyIRFernbedienung extends IPSModule
 
     // ------------------------------------------------------------- Senden
 
+    /** Gesendete Taste anzeigen. Kommt die Meldung des Geräts zu einer gerade von hier gesendeten Taste, nicht doppelt. */
+    private function KeySent(int $code): void
+    {
+        [$lastCode, $lastTime] = array_pad(explode('|', $this->GetBuffer('JustSent')), 2, '0');
+        if ((int) $lastCode === $code && microtime(true) - (float) $lastTime < self::SENT_ECHO_SECONDS) {
+            $this->SetBuffer('JustSent', '');
+            return;
+        }
+        $this->SendDebug('Gesendet (Gerät)', $this->KeyName($code) . ' (' . $code . ')', 0);
+        $this->SetValue('LastSent', $this->KeyName($code));
+    }
+
     private function Emit(int $code, bool $throw): bool
     {
         if (!$this->HasActiveParent()) {
             $message = $this->Translate('No connection to the ShellyIR Controller');
         } else {
+            // vorab merken: die Meldung „gesendet“ des Geräts (KeySent) kann vor oder nach der Antwort kommen –
+            // sie wird übersprungen, „Zuletzt gesendet“ setzt dieser Aufruf genau einmal
+            $this->SetBuffer('JustSent', $code . '|' . microtime(true));
             $answer = json_decode((string) $this->SendDataToParent(json_encode([
                 'DataID'   => ShellyIRGuid::TO_CONTROLLER,
                 'Function' => 'Emit',
@@ -187,8 +208,10 @@ class ShellyIRFernbedienung extends IPSModule
             ])), true);
             if (($answer['OK'] ?? false) === true) {
                 $this->SendDebug('Gesendet', $this->KeyName($code) . ' (' . $code . ')', 0);
+                $this->SetValue('LastSent', $this->KeyName($code));
                 return true;
             }
+            $this->SetBuffer('JustSent', '');
             $message = (string) ($answer['Message'] ?? '');
         }
         $text = $this->T('Sending „%s“ failed: %s', $this->KeyName($code), $message);

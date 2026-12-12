@@ -2,6 +2,18 @@
 
 ## Version 1.0
 
+### Build 3 (12.12.2026)
+
+#### Neu
+- Einrichtungsassistent im Controller (Symcon 9.1): öffnet sich beim Anlegen von selbst, prüft Adresse, Gerät und Passwort, zeigt die gespeicherten Fernbedienungen und legt auf Wunsch den ShellyIR Konfigurator an. Knopf „Einrichtung starten“ öffnet ihn wieder.
+- Fernbedienung: Variable „Zuletzt gesendet“ – jede gesendete Taste, auch aus der Weboberfläche oder App des Geräts (Meldung „emit“ des Geräts); eigenes Senden wird nicht doppelt gezählt.
+
+#### Geändert
+- Mindestversion Symcon 9.1.
+- Der Client Socket wird erst angelegt, wenn eine Adresse übernommen wird – kein leerer Client Socket mehr beim Anlegen des Controllers.
+- Überblick im Controller aktualisiert sich im offenen Formular, sobald Gerät und Fernbedienungen gelesen sind.
+- Konfigurator: Spalte „Typ“ breiter, Überblick oben statt leerem Bereich.
+
 ### Build 2 (12.12.2026)
 
 #### Behoben

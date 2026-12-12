@@ -41,14 +41,14 @@ class ShellyIRKonfigurator extends IPSModule
             $inventory = $answer['Inventory'] ?? null;
         }
         if (!is_array($inventory) || !isset($inventory['devices'])) {
-            $form['actions'][0]['caption'] = $this->Translate('No list of remotes yet. Is the ShellyIR Controller connected (status green)?');
-            $form['actions'][1]['values'] = $this->Rows([], []);
+            $form['elements'][0]['caption'] = $this->Translate('No list of remotes yet. Is the ShellyIR Controller connected (status green)?');
+            $form['actions'][0]['values'] = $this->Rows([], []);
             return json_encode(ShellyIRVersion::Append($form));
         }
-        $form['actions'][0]['caption'] = count($inventory['devices']) === 0
+        $form['elements'][0]['caption'] = count($inventory['devices']) === 0
             ? $this->Translate('No remotes stored in the device yet – learn or import them in the web interface of the device.')
             : $this->T('%d remotes in the device', count($inventory['devices']));
-        $form['actions'][1]['values'] = $this->Rows($inventory['devices'], $inventory['codes'] ?? []);
+        $form['actions'][0]['values'] = $this->Rows($inventory['devices'], $inventory['codes'] ?? []);
         return json_encode(ShellyIRVersion::Append($form));
     }
 

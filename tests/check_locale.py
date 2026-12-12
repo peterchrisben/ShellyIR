@@ -11,7 +11,7 @@ for mod in sorted(p for p in root.iterdir() if (p / 'module.json').exists()):
     keys = set(m.group(2).replace("\\'", "'") for m in re.finditer(r"->(T|Translate)\(\s*'((?:[^'\\]|\\.)*)'", src))
     def walk(o):
         if isinstance(o, dict):
-            for k in ('caption', 'confirm', 'label'):
+            for k in ('caption', 'confirm', 'label', 'closeCaption'):
                 if isinstance(o.get(k), str) and o[k] != '':
                     keys.add(o[k])
             for v in o.values():

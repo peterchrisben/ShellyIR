@@ -6,11 +6,11 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 2)
+Aktuelle Version: 1.0 (Build 3)
 
 ## Voraussetzungen
 
-- Symcon 8.0 oder neuer
+- Symcon 9.1 oder neuer (Einrichtungsassistent)
 - Shelly IR Controller Gen4 im selben Netz, Firmware 2.2.2-ir oder neuer (getestet mit 2.2.2-ir)
 
 ## Aufbau
@@ -24,8 +24,12 @@ Aktuelle Version: 1.0 (Build 2)
 ## Einrichtung
 
 1. **Fernbedienungen im Gerät anlegen.** Das passiert in der Weboberfläche des Shelly (http://<IP-Adresse>) unter „Remotes“: anlernen („Learn from the remote“), von der Fernbedienung erkennen lassen („Copy your remote“), Datei importieren oder Code eintippen.
-2. **ShellyIR Controller anlegen** (Instanz hinzufügen → „ShellyIR Controller“). Symcon legt dazu einen Client Socket an. IP-Adresse des Geräts eintragen, bei Passwortschutz das Passwort, übernehmen. Der Status wird grün, sobald die Verbindung steht. Oben im Formular stehen dann Gerät, Firmware und die Anzahl der Fernbedienungen und Tasten.
-3. **ShellyIR Konfigurator anlegen** und mit dem Controller verbinden. Er listet die Fernbedienungen – „Erstellen“ legt die gewählte als Instanz an.
+2. **ShellyIR Controller anlegen** (Instanz hinzufügen → „ShellyIR Controller“). Es öffnet sich der **Einrichtungsassistent**:
+   - IP-Adresse und – falls im Gerät gesetzt – Passwort eingeben. Mit „Weiter“ prüft der Assistent sofort, ob das Gerät antwortet, ob es ein IR Controller ist und ob das Passwort stimmt.
+   - Danach zeigt er, was im Gerät gespeichert ist, und legt auf Wunsch gleich den **ShellyIR Konfigurator** an (Haken „Konfigurator jetzt anlegen“).
+   - Zum Schluss unten in der Instanz **„Änderungen übernehmen“** klicken – erst dann werden Adresse und Passwort gespeichert. Der Controller legt dabei seinen Client Socket selbst an und verbindet sich; der Status wird grün.
+   - Den Assistenten öffnet „Einrichtung starten“ jederzeit wieder (z. B. bei neuer IP-Adresse). Adresse und Passwort lassen sich auch direkt im Formular ändern.
+3. Im **ShellyIR Konfigurator** die gewünschten Fernbedienungen mit „Erstellen“ anlegen.
 4. In der **Fernbedienung** festlegen, für welche Tasten eine Variable angelegt wird (Standard: alle).
 
 ## Tastendrücke auswerten
@@ -43,6 +47,7 @@ Gut zu wissen (Verhalten des Geräts, Firmware 2.2.2-ir):
 
 - In der Fernbedienung **„Senden erlauben“** anhaken: Jede Tasten-Variable wird zum Knopf „Senden“ (auch in der Visualisierung). Ohne Haken zeigen die Variablen nur „gedrückt“.
 - Unten im Formular der Fernbedienung lässt sich jede Taste testweise senden.
+- Die Variable **„Zuletzt gesendet“** zeigt die zuletzt gesendete Taste – egal ob aus Symcon, aus der Weboberfläche oder der App des Geräts. Die Tasten-Variablen ändern sich beim Senden nicht: Ereignisse darauf reagieren nur auf die echte Fernbedienung.
 - Aus Skripten:
 
 ```php

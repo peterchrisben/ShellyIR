@@ -3,8 +3,8 @@
   "author": "Peter Chrisben",
   "name": "ShellyIR",
   "url": "https://github.com/peterchrisben/ShellyIR",
-  "compatibility": { "version": "8.0" },
+  "compatibility": { "version": "9.1" },
   "version": "1.0",
-  "build": 2,
+  "build": 3,
   "date": 1797030000
 }

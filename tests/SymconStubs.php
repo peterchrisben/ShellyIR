@@ -233,6 +233,21 @@ function IPS_SetConfiguration(int $id, string $config): bool
     }
     return true;
 }
+/** Modul-GUID => Klasse: $GLOBALS['stub_create'] (für Instanzen, die ein Modul selbst anlegt) */
+function IPS_CreateInstance(string $guid): int
+{
+    return Stub::CreateInstance($GLOBALS['stub_create'][$guid]);
+}
+function IPS_ConnectInstance(int $id, int $parent): bool
+{
+    Stub::$objects[$id]['parent'] = $parent;
+    return true;
+}
+function IPS_DisconnectInstance(int $id): bool
+{
+    Stub::$objects[$id]['parent'] = 0;
+    return true;
+}
 function AC_GetLoggingStatus(int $archive, int $variable): bool
 {
     return (bool) ($GLOBALS['stub_archived'][$variable] ?? false);

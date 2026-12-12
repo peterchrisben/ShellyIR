@@ -1,19 +1,147 @@
 {
   "elements": [
-    { "type": "Label", "caption": "Connection to the Shelly IR Controller Gen4 in your network. Symcon receives every key press of the learned remotes immediately (WebSocket) and can send stored keys." },
-    { "type": "ValidationTextBox", "name": "Host", "caption": "IP address or host name" },
-    { "type": "PasswordTextBox", "name": "Password", "caption": "Password (if set on the device)" },
-    { "type": "Label", "caption": "Remotes and keys are learned or imported in the web interface of the device. Afterwards create them with the ShellyIR Konfigurator." }
+    {
+      "type": "Label",
+      "caption": "Connection to the Shelly IR Controller Gen4 in your network. Symcon receives every key press of the learned remotes immediately (WebSocket) and can send stored keys."
+    },
+    {
+      "type": "ValidationTextBox",
+      "name": "Host",
+      "caption": "IP address or host name"
+    },
+    {
+      "type": "PasswordTextBox",
+      "name": "Password",
+      "caption": "Password (if set on the device)"
+    },
+    {
+      "type": "Label",
+      "caption": "Remotes and keys are learned or imported in the web interface of the device. Afterwards create them with the ShellyIR Konfigurator."
+    }
   ],
   "actions": [
-    { "type": "Label", "name": "Overview", "caption": "" },
-    { "type": "Button", "caption": "Read remotes again", "onClick": "IPS_RequestAction($id, 'ReloadButton', '');" },
-    { "type": "Label", "name": "Result", "caption": "" }
+    {
+      "type": "PopupAlert",
+      "name": "SetupWizard",
+      "visible": false,
+      "popup": {
+        "caption": "Set up ShellyIR Controller",
+        "closeCaption": "Cancel",
+        "pages": [
+          {
+            "name": "welcome",
+            "caption": "Welcome",
+            "items": [
+              {
+                "type": "Label",
+                "caption": "This assistant connects Symcon with your Shelly IR Controller Gen4."
+              },
+              {
+                "type": "Label",
+                "caption": "You need the IP address of the device (web interface of the device or your router) and – if one is set – the password of the device."
+              }
+            ],
+            "nextPage": "device"
+          },
+          {
+            "name": "device",
+            "caption": "Device",
+            "items": [
+              {
+                "type": "ValidationTextBox",
+                "name": "WizardHost",
+                "caption": "IP address or host name"
+              },
+              {
+                "type": "PasswordTextBox",
+                "name": "WizardPassword",
+                "caption": "Password (if set on the device)"
+              },
+              {
+                "type": "Label",
+                "caption": "With „Next“ the connection is checked right away."
+              }
+            ],
+            "validate": "return SIR_WizardCheck($id, $WizardHost, $WizardPassword);",
+            "onConfirm": "SIR_WizardApply($id, $WizardHost, $WizardPassword);",
+            "onUndo": "SIR_WizardRevert($id);",
+            "nextPage": "summary"
+          },
+          {
+            "name": "summary",
+            "caption": "Found",
+            "items": "return json_decode(SIR_WizardSummary($id, $WizardHost, $WizardPassword), true);",
+            "nextPage": "done"
+          },
+          {
+            "name": "done",
+            "caption": "Almost done",
+            "items": [
+              {
+                "type": "Label",
+                "caption": "Last step: click „Apply changes“ at the bottom of the instance. Then the controller connects to the device."
+              },
+              {
+                "type": "Label",
+                "caption": "If you have the Konfigurator created, open it afterwards and create your remotes with „Create“."
+              },
+              {
+                "type": "Label",
+                "caption": "You can start this assistant again at any time with „Start setup“."
+              }
+            ],
+            "onConfirm": "SIR_WizardFinish($id, $WizardConfigurator ?? false);",
+            "nextPage": -1
+          }
+        ]
+      }
+    },
+    {
+      "type": "Label",
+      "name": "Overview",
+      "caption": ""
+    },
+    {
+      "type": "RowLayout",
+      "items": [
+        {
+          "type": "Button",
+          "caption": "Start setup",
+          "onClick": "IPS_RequestAction($id, 'OpenWizard', '');"
+        },
+        {
+          "type": "Button",
+          "caption": "Read remotes again",
+          "onClick": "IPS_RequestAction($id, 'ReloadButton', '');"
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "name": "Result",
+      "caption": ""
+    }
   ],
   "status": [
-    { "code": 200, "icon": "error", "caption": "No connection to the device" },
-    { "code": 201, "icon": "error", "caption": "Device is password protected – password missing" },
-    { "code": 202, "icon": "error", "caption": "Password wrong" },
-    { "code": 203, "icon": "inactive", "caption": "Connecting …" }
+    {
+      "code": 200,
+      "icon": "error",
+      "caption": "No connection to the device"
+    },
+    {
+      "code": 201,
+      "icon": "error",
+      "caption": "Device is password protected – password missing"
+    },
+    {
+      "code": 202,
+      "icon": "error",
+      "caption": "Password wrong"
+    },
+    {
+      "code": 203,
+      "icon": "inactive",
+      "caption": "Connecting …"
+    }
   ]
 }

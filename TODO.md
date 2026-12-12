@@ -15,9 +15,12 @@
 | Verbindungsverlust | Gerät kurz vom Strom → Warnung, danach „Wieder verbunden“ (lila) und Tasten kommen wieder | später | offen |
 | Lebenszeichen | Debug: jede Minute Shelly.GetDeviceInfo, keine Trennung im Dauerbetrieb | nach 1 Tag | offen |
 
+| Assistent | Neuen Controller anlegen → kein Client-Socket-Dialog, Assistent öffnet sich, Prüfung (falsche IP / falsches Passwort), Konfigurator wird angelegt, nach „Änderungen übernehmen“ grün (Build 3) | sofort | offen |
+| Zuletzt gesendet | Test senden, Knopf in der Kachel, Senden aus der Weboberfläche des Geräts → „Zuletzt gesendet“ je genau einmal aktualisiert (Build 3) | sofort | offen |
+
 ## Ideen für die nächsten Builds
 
-- Einrichtungsassistent (Symcon 9.1, PopupButton mit `pages`, automatisch per PopupAlert): Anlern-Assistent in der Fernbedienung, Einrichtung des Controllers.
+- Build 4: Anlern-Assistent in der Fernbedienung (Symcon-9.1-Assistent): Taste drücken → erkannt → Name → speichern (`IRDevice.StoreCode`) → nächste.
 
 - Langer Druck (aus dem Rohsignal nach dem Loslassen, Wiederholrahmen zählen) und Doppelklick als eigene Variablen.
 - Anlernen aus Symcon über das Rohsignal (Taste drücken → Name eingeben → speichern), ohne den Ablauf der Weboberfläche.

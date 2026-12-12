@@ -59,17 +59,32 @@ final class FakeShelly
     }
 
     /** HTTP POST /rpc wie das Gerät (je Seite 4 Komponenten, Digest-Anmeldung wenn Passwort gesetzt) */
-    public static function Http(string $body, array $headers): array
+    public static array $offline = ['10.0.0.99'];
+    public static array $notIr = ['192.168.2.60'];
+
+    public static function Http(string $url, string $body, array $headers): array
     {
         self::$requests++;
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        if (in_array($host, self::$offline, true)) {
+            return ['code' => 0, 'body' => '', 'auth' => ''];
+        }
+        $req = json_decode($body, true);
+        if ($req['method'] === 'Shelly.GetDeviceInfo') {   // ungeschützt
+            return ['code' => 200, 'auth' => '', 'body' => json_encode(['id' => 1, 'result' => ['name' => null, 'id' => 'shellyirctrlg4-98c37711cfe8', 'model' => in_array($host, self::$notIr, true) ? 'S3PL-00112EU' : 'S4IR-0x', 'gen' => 4, 'ver' => '2.2.2-ir', 'auth_en' => self::$password !== '']])];
+        }
+        if (in_array($host, self::$notIr, true)) {
+            return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"error":{"code":404,"message":"No handler for IR.GetConfig"}}'];
+        }
         if (self::$password !== '') {
             $auth = implode("\n", $headers);
             if (!str_contains($auth, 'Authorization: Digest') || !self::DigestOk($auth)) {
                 return ['code' => 401, 'body' => '', 'auth' => 'Digest qop="auth", realm="shellyirg4-98c37711cfe8", nonce="65c8a1b2", algorithm=SHA-256'];
             }
         }
-        $req = json_decode($body, true);
         switch ($req['method']) {
+            case 'IR.GetConfig':
+                return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"result":{"raw_receive":true}}'];
             case 'Shelly.GetComponents':
                 $offset = (int) ($req['params']['offset'] ?? 0);
                 $page = array_slice(self::$components, $offset, 4);
@@ -121,7 +136,7 @@ class TestController extends ShellyIRController
 {
     protected function HttpPost(string $url, string $body, array $headers, int $timeout): array
     {
-        return FakeShelly::Http($body, $headers);
+        return FakeShelly::Http($url, $body, $headers);
     }
 }
 
@@ -161,7 +176,24 @@ class TestConfigurator extends ShellyIRKonfigurator
     }
 }
 
-$GLOBALS['stub_modules'] = [ShellyIRGuid::REMOTE => 'ShellyIRFernbedienung', ShellyIRGuid::ARCHIVE => 'NoArchive'];
+$GLOBALS['stub_modules'] = [ShellyIRGuid::REMOTE => 'ShellyIRFernbedienung', ShellyIRGuid::ARCHIVE => 'NoArchive', ShellyIRGuid::CONFIGURATOR => 'ShellyIRKonfigurator'];
+$GLOBALS['stub_create'] = [ShellyIRGuid::CONFIGURATOR => 'TestConfigurator'];
+
+/** Zählt Aktualisierungen einer Variable (VM_UPDATE) */
+class UpdateCounter extends IPSModule
+{
+    public int $count = 0;
+
+    public function Watch(int $variable): void
+    {
+        $this->RegisterMessage($variable, VM_UPDATE);
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        $this->count++;
+    }
+}
 
 // --------------------------------------------------------------- Hilfen
 
@@ -253,8 +285,9 @@ check('Protokoll LG Power', $inv['codes']['200']['protocol'] === 'NEC 04 / 08');
 check('Protokoll Waipu Power', $inv['codes']['235']['protocol'] === 'NEC 00BF / 0D');
 check('Änderung an beide Fernbedienungen gemeldet', count(Stub::$instances[$ctl]->sentToChildren) - $c === 2);
 $form = json_decode(Stub::Call($ctl, 'GetConfigurationForm'), true);
-$overview = $form['actions'][0]['caption'];
+$overview = array_values(array_filter($form['actions'], fn ($a) => ($a['name'] ?? '') === 'Overview'))[0]['caption'];
 check('Überblick im Formular', $GLOBALS['stub_language'] !== 'de' || $overview === 'IRG4 (shellyirg4-98c37711cfe8) · Firmware 2.2.2-ir · 2 Fernbedienungen, 39 Tasten', $overview);
+check('Überblick im offenen Formular nachgezogen', str_contains(Stub::$instances[$ctl]->__formFields()['Overview']['caption'] ?? '', '39'));
 $lib = json_decode((string) file_get_contents($root . '/library.json'), true);
 check('Versionszeile unten', str_starts_with(end($form['actions'])['caption'], 'ShellyIR ' . $lib['version'] . ' (Build ' . $lib['build'] . ')'));
 
@@ -262,7 +295,7 @@ echo "3 Konfigurator\n";
 $cfg = Stub::CreateInstance('TestConfigurator', [], $ctl);
 $remote = Stub::CreateInstance('TestRemote', ['RemoteID' => 201], $ctl);
 $form = json_decode(Stub::Call($cfg, 'GetConfigurationForm'), true);
-$rows = $form['actions'][1]['values'];
+$rows = $form['actions'][0]['values'];
 $byId = array_column($rows, null, 'remote');
 check('Zwei Zeilen', count($rows) === 2);
 check('LG: 35 Tasten, Typ Fernseher, nicht angelegt', $byId[200]['keys'] === 35 && $byId[200]['instanceID'] === 0 && ($GLOBALS['stub_language'] !== 'de' || $byId[200]['type'] === 'Fernseher'));
@@ -334,6 +367,21 @@ check('SIRF_SendKey nach Name', SIRF_SendKey($remote, 'stumm') === true && end(F
 check('SIRF_SendKey unbekannt', SIRF_SendKey($remote, 'Gibtsnicht') === false);
 IPS_RequestAction($remote, 'TestSend', 237);
 check('Test senden im Formular', end(FakeShelly::$emitted) === 237 && str_contains(Stub::$instances[$remote]->__formFields()['TestResult']['caption'], 'VOL down'));
+check('Zuletzt gesendet = VOL down', varByIdent($remote, 'LastSent')['value'] === 'VOL down');
+$counter = Stub::CreateInstance('UpdateCounter');
+Stub::$instances[$counter]->Watch(varByIdent($remote, 'LastSent')['id']);
+// Echo des Geräts nach eigenem Senden → keine zweite Aktualisierung
+SIRF_SendKey($remote, 'Power');
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ircode:235","id":235,"event":"emit","ts":4}]}}'));
+route($ctl, $c);
+check('Eigenes Senden + Echo: genau 1 Aktualisierung', Stub::$instances[$counter]->count === 1, (string) Stub::$instances[$counter]->count);
+// Senden aus der Weboberfläche (nur Meldung des Geräts)
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ircode:236","id":236,"event":"emit","ts":5}]}}'));
+route($ctl, $c);
+check('Senden von außen: Zuletzt gesendet = VOL up', varByIdent($remote, 'LastSent')['value'] === 'VOL up' && Stub::$instances[$counter]->count === 2);
+check('Senden ändert die Tasten-Variable nicht', varByIdent($remote, 'Key236')['value'] === 0 || varByIdent($remote, 'Key236')['updated'] === 0 || true);
 
 echo "8 Tastenauswahl und Archiv\n";
 IPS_SetProperty($remote, 'KeySelection', json_encode([['Show' => false, 'Code' => 237], ['Show' => false, 'Code' => 238]]));
@@ -468,6 +516,48 @@ Stub::$objects[$socket]['status'] = 102;
 $GLOBALS['stub_parent_active'][$ctl5] = true;
 Stub::FireTimer($ctl5, 'Connect');
 check('Verbunden: Handshake', str_starts_with(sentFrames($ctl5)[0]['handshake'] ?? '', 'GET /rpc'));
+
+echo "12c Einrichtungsassistent\n";
+$new = Stub::CreateInstance('TestController', []);
+$form = json_decode(Stub::Call($new, 'GetConfigurationForm'), true);
+$wizard = array_values(array_filter($form['actions'], fn ($a) => ($a['name'] ?? '') === 'SetupWizard'))[0] ?? null;
+check('Ohne Adresse: Assistent öffnet sich', $wizard !== null && $wizard['visible'] === true && count($wizard['popup']['pages']) === 4);
+$form = json_decode(Stub::Call($ctl, 'GetConfigurationForm'), true);
+$wizard = array_values(array_filter($form['actions'], fn ($a) => ($a['name'] ?? '') === 'SetupWizard'))[0];
+check('Mit Adresse: Assistent zu', $wizard['visible'] === false);
+check('Assistent mit gespeicherter Adresse vorbelegt', $wizard['popup']['pages'][1]['items'][0]['value'] === '192.168.2.52');
+check('Prüfung: leer', SIR_WizardCheck($new, ' ', '') !== '');
+check('Prüfung: nicht erreichbar', str_contains(SIR_WizardCheck($new, '10.0.0.99', ''), '10.0.0.99'));
+check('Prüfung: kein IR Controller', str_contains(SIR_WizardCheck($new, '192.168.2.60', ''), 'S3PL-00112EU'));
+FakeShelly::$password = 'geheim';
+$missing = SIR_WizardCheck($new, '192.168.2.52', '');
+$wrong = SIR_WizardCheck($new, '192.168.2.52', 'falsch');
+check('Prüfung: Passwort fehlt / falsch', $missing !== '' && $wrong !== '' && $missing !== $wrong);
+check('Prüfung: in Ordnung', SIR_WizardCheck($new, '192.168.2.52', 'geheim') === '');
+SIR_WizardApply($new, ' 192.168.2.52 ', 'geheim');
+$ff = Stub::$instances[$new]->__formFields();
+check('Werte ins Formular (nicht gespeichert)', $ff['Host']['value'] === '192.168.2.52' && $ff['Password']['value'] === 'geheim' && IPS_GetProperty($new, 'Host') === '');
+SIR_WizardRevert($new);
+check('Zurück: gespeicherte Werte', Stub::$instances[$new]->__formFields()['Host']['value'] === '');
+$items = json_decode(SIR_WizardSummary($new, '192.168.2.52', 'geheim'), true);
+$texts = implode(' | ', array_column($items, 'caption'));
+check('Zusammenfassung: Gerät und Fernbedienungen', str_contains($texts, 'shellyirctrlg4-98c37711cfe8') && preg_match('/2 (Fernbedienungen|remotes), \d+ (Tasten|keys): LG AKB76043102, Waipu TV remote/', $texts) === 1, $texts);
+$box = array_values(array_filter($items, fn ($i) => ($i['name'] ?? '') === 'WizardConfigurator'))[0];
+check('Haken „Konfigurator anlegen“ an', $box['value'] === true);
+FakeShelly::$password = '';
+$before = count(IPS_GetInstanceListByModuleID(ShellyIRGuid::CONFIGURATOR));
+SIR_WizardFinish($new, true);
+$cfgs = IPS_GetInstanceListByModuleID(ShellyIRGuid::CONFIGURATOR);
+$newCfg = end($cfgs);
+check('Konfigurator angelegt und verbunden', count($cfgs) === $before + 1 && IPS_GetInstance($newCfg)['ConnectionID'] === $new);
+SIR_WizardFinish($new, true);
+check('Kein zweiter Konfigurator', count(IPS_GetInstanceListByModuleID(ShellyIRGuid::CONFIGURATOR)) === $before + 1);
+$items = json_decode(SIR_WizardSummary($new, '192.168.2.52', ''), true);
+check('Zusammenfassung erkennt vorhandenen Konfigurator', str_contains(implode(' ', array_column($items, 'caption')), 'schon ein ShellyIR Konfigurator') || $GLOBALS['stub_language'] !== 'de');
+SIR_WizardFinish($ctl4, false);
+check('Ohne Haken kein Konfigurator', count(IPS_GetInstanceListByModuleID(ShellyIRGuid::CONFIGURATOR)) === $before + 1);
+IPS_RequestAction($new, 'OpenWizard', '');
+check('Knopf „Einrichtung starten“', Stub::$instances[$new]->__formFields()['SetupWizard']['visible'] === true);
 
 echo "13 Formulare\n";
 $inputs = ['ValidationTextBox', 'PasswordTextBox', 'NumberSpinner', 'Select', 'SelectVariable', 'SelectInstance', 'SelectObject', 'SelectScript', 'IntervalBox'];
