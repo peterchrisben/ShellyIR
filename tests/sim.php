@@ -201,6 +201,13 @@ class FakeClientSocket extends IPSModule
 
 class TestRemote extends ShellyIRFernbedienung
 {
+    /** Wie Symcon: nur mit verbundenem, aktivem Controller */
+    protected function HasActiveParent()
+    {
+        $parent = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        return $parent > 0 && Stub::$objects[$parent]['status'] === 102 && parent::HasActiveParent();
+    }
+
     protected function SendDataToParent($json)
     {
         $this->sentToParent[] = $json;
@@ -355,6 +362,26 @@ $loaded = array_values(array_filter(array_slice(Stub::$instances[$ctl]->sentToCh
 check('Controller meldet „gelesen“ (Device 0)', count($loaded) === 1 && json_decode($loaded[0], true)['Device'] === 0);
 Stub::$instances[$cfg]->ReceiveData($loaded[0]);
 check('Konfigurator lädt sein Formular neu', Stub::$instances[$cfg]->reloads === 1);
+
+echo "3b Anlegen aus dem Konfigurator (erst ApplyChanges, dann verbinden)\n";
+$lg = Stub::CreateInstance('TestRemote', ['RemoteID' => 200]);
+$keyVars = fn ($id) => count(array_filter(IPS_GetChildrenIDs($id), fn ($c) => str_starts_with((string) IPS_GetObject($c)['ObjectIdent'], 'Key')));
+check('Ohne Controller: inaktiv, keine Tasten', Stub::$objects[$lg]['status'] === 104 && $keyVars($lg) === 0);
+IPS_ConnectInstance($lg, $ctl);
+check('Verbinden plant das Laden', Stub::$instances[$lg]->__timers()['Load']['interval'] === 1000);
+Stub::FireTimer($lg, 'Load');
+check('Danach aktiv mit 35 Tasten', Stub::$objects[$lg]['status'] === 102 && $keyVars($lg) === 35, Stub::$objects[$lg]['status'] . '/' . $keyVars($lg));
+check('Timer wieder aus', Stub::$instances[$lg]->__timers()['Load']['interval'] === 0);
+_stub_notify($ctl, IM_CHANGESTATUS, [102]);
+check('Controller wird aktiv: Laden geplant', Stub::$instances[$lg]->__timers()['Load']['interval'] === 1000);
+Stub::FireTimer($lg, 'Load');
+IPS_DisconnectInstance($lg);
+check('Getrennt: Status des alten Controllers nicht mehr beobachtet', !isset(Stub::$instances[$lg]->GetMessageList()[$ctl]));
+Stub::FireTimer($lg, 'Load');
+foreach (IPS_GetChildrenIDs($lg) as $c) {
+    unset(Stub::$objects[$c]);
+}
+unset(Stub::$instances[$lg], Stub::$objects[$lg]);
 
 echo "4 Fernbedienung Waipu\n";
 check('Status aktiv', Stub::$objects[$remote]['status'] === 102);

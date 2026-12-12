@@ -238,14 +238,26 @@ function IPS_CreateInstance(string $guid): int
 {
     return Stub::CreateInstance($GLOBALS['stub_create'][$guid]);
 }
+/** Nachricht an alle Instanzen, die sie für diesen Absender registriert haben (wie Symcon) */
+function _stub_notify(int $sender, int $message, array $data): void
+{
+    foreach (Stub::$instances as $mod) {
+        if (in_array($message, $mod->GetMessageList()[$sender] ?? [], true)) {
+            $mod->MessageSink(time(), $sender, $message, $data);
+        }
+    }
+}
 function IPS_ConnectInstance(int $id, int $parent): bool
 {
     Stub::$objects[$id]['parent'] = $parent;
+    _stub_notify($id, FM_CONNECT, [$parent]);
     return true;
 }
 function IPS_DisconnectInstance(int $id): bool
 {
+    $old = Stub::$objects[$id]['parent'];
     Stub::$objects[$id]['parent'] = 0;
+    _stub_notify($id, FM_DISCONNECT, [$old]);
     return true;
 }
 function AC_GetLoggingStatus(int $archive, int $variable): bool
@@ -415,7 +427,14 @@ class IPSModule
     protected function GetReferenceList() { return array_keys($this->references); }
 
     // Status, Debug, Log
-    protected function SetStatus($s) { Stub::$objects[$this->InstanceID]['status'] = $s; }
+    protected function SetStatus($s)
+    {
+        $old = Stub::$objects[$this->InstanceID]['status'];
+        Stub::$objects[$this->InstanceID]['status'] = $s;
+        if ($old !== $s) {
+            _stub_notify($this->InstanceID, IM_CHANGESTATUS, [$s]);
+        }
+    }
     protected function GetStatus() { return Stub::$objects[$this->InstanceID]['status']; }
     protected function SendDebug($title, $msg, $fmt) { Stub::Log("[DEBUG {$this->InstanceID}] $title: " . (is_string($msg) ? $msg : json_encode($msg))); }
     /** Wie Symcon: Module dürfen nur diese Typen schreiben – KL_SUCCESS wirft „Unsupported message type“ und bricht ab */

@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 6 (12.12.2026)
+
+#### Behoben
+- Fernbedienung aus dem Konfigurator angelegt: blieb „inaktiv“ und ohne Tasten-Variablen, bis die Einstellungen einmal übernommen wurden. Sie lädt jetzt ihre Tasten, sobald sie mit dem Controller verbunden ist und sobald der Controller (wieder) aktiv wird.
+
 ### Build 5 (12.12.2026)
 
 #### Neu

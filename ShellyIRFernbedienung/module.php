@@ -32,6 +32,9 @@ class ShellyIRFernbedienung extends IPSModule
         // Zuletzt bekannte Fernbedienung und Tasten (auch ohne Verbindung zum Controller verfügbar)
         $this->RegisterAttributeString('Remote', '{}');
 
+        // Fernbedienung nachladen, sobald der Controller verbunden bzw. aktiv ist (eigener Thread, nicht aus MessageSink)
+        $this->RegisterTimer('Load', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'LoadRemote\', 0);');
+
         $this->ConnectParent(ShellyIRGuid::CONTROLLER);
     }
 
@@ -40,6 +43,10 @@ class ShellyIRFernbedienung extends IPSModule
         parent::ApplyChanges();
 
         $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        // Beim Anlegen aus dem Konfigurator ist die Instanz in ApplyChanges oft noch nicht mit dem Controller verbunden
+        $this->RegisterMessage($this->InstanceID, FM_CONNECT);
+        $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
+        $this->WatchParentStatus();
         if (IPS_GetKernelRunlevel() !== KR_READY) {
             return;
         }
@@ -61,9 +68,38 @@ class ShellyIRFernbedienung extends IPSModule
 
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
     {
-        if ($Message === IPS_KERNELSTARTED) {
-            $this->ApplyChanges();
+        switch ($Message) {
+            case IPS_KERNELSTARTED:
+                $this->ApplyChanges();
+                break;
+            case FM_CONNECT:
+            case FM_DISCONNECT:
+                $this->WatchParentStatus();
+                $this->SetTimerInterval('Load', 1000);
+                break;
+            case IM_CHANGESTATUS:
+                if ($SenderID === (int) $this->GetBuffer('Parent') && ($Data[0] ?? 0) === IS_ACTIVE) {
+                    $this->SetTimerInterval('Load', 1000);
+                }
+                break;
         }
+    }
+
+    /** Status des Controllers beobachten: Wird er aktiv, Fernbedienung und Tasten (neu) laden. */
+    private function WatchParentStatus(): void
+    {
+        $old = (int) $this->GetBuffer('Parent');
+        $new = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($old === $new) {
+            return;
+        }
+        if ($old > 0) {
+            $this->UnregisterMessage($old, IM_CHANGESTATUS);
+        }
+        if ($new > 0) {
+            $this->RegisterMessage($new, IM_CHANGESTATUS);
+        }
+        $this->SetBuffer('Parent', (string) $new);
     }
 
     public function ReceiveData($JSONString)
@@ -98,6 +134,13 @@ class ShellyIRFernbedienung extends IPSModule
             return;
         }
         switch ($Ident) {
+            case 'LoadRemote':
+                $this->SetTimerInterval('Load', 0);
+                if ($this->ReadPropertyInteger('RemoteID') > 0) {
+                    $this->LoadRemote();
+                    $this->UpdateVariables();
+                }
+                return;
             case 'TestSend':
                 $code = (int) $Value;
                 if ($code <= 0) {
