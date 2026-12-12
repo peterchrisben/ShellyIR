@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 11 (12.12.2026)
+
+#### Behoben
+- Nach dem Modul-Update kam „Gerät lehnt das Passwort ab“: Seit Build 8 meldete sich der Controller auf der schon angemeldeten Verbindung neu an – das lehnt das Gerät ab (vermutlich auch die Ursache mancher „reset by peer“). Jetzt bleibt eine angemeldete Verbindung bei Update und „Änderungen übernehmen“ völlig unangetastet. Nur wenn sich Adresse oder Passwort geändert haben, wird die Verbindung sauber neu geöffnet und frisch angemeldet.
+
 ### Build 10 (12.12.2026)
 
 #### Behoben

@@ -68,18 +68,29 @@ class ShellyIRController extends IPSModule
         $this->RequireParent(ShellyIRGuid::CLIENT_SOCKET);   // legt den Client Socket an, falls noch keiner verbunden ist
         $this->RegisterParent();
 
-        // Besteht die WebSocket-Verbindung zum selben Gerät schon (z. B. nach einem Modul-Update oder „Änderungen
-        // übernehmen“), bleibt sie stehen. Ein neuer Verbindungsaufbau auf der offenen Verbindung wäre für das Gerät
-        // ein ungültiger Rahmen: Es trennt hart („Connection reset by peer“), und zwei Anmeldungen laufen durcheinander.
-        $state = $this->GetBuffer('WSState');
-        if (($state === 'open' || $state === 'handshake') && $this->GetBuffer('WSHost') === $this->Host() && $this->HasActiveParent()) {
-            if ($state === 'open') {
-                $this->SetTimerInterval('Connect', 1000);   // nur neu anmelden – das Passwort kann sich geändert haben
+        // Besteht die angemeldete Verbindung zum selben Gerät mit demselben Passwort schon (Modul-Update, „Änderungen
+        // übernehmen“ ohne Änderung), bleibt sie unangetastet. Ein neuer Verbindungsaufbau darauf wäre für das Gerät
+        // ein ungültiger Rahmen (es trennt hart: „Connection reset by peer“), und ein neues Anmelden auf der schon
+        // angemeldeten Verbindung lehnt es ab („Gerät lehnt das Passwort ab“, Build 8/9 an der Anlage).
+        if ($this->HasActiveParent() && $this->GetBuffer('WSHost') === $this->Host()) {
+            $state = $this->GetBuffer('WSState');
+            if ($state === 'handshake' || ($state === 'open' && $this->GetBuffer('WSPass') === $this->PasswordHash())) {
+                if ($state === 'open') {
+                    $this->SetTimerInterval('KeepAlive', self::ALIVE_SECONDS * 1000);
+                }
+                return;
             }
-            return;
         }
+        // Sonst (Passwort/Adresse geändert, Zustand unbekannt): Verbindung sauber neu öffnen und neu aufbauen
         $this->ResetConnection();
+        $this->SetBuffer('FreshTCP', '');
         $this->ConnectSoon();
+    }
+
+    /** Merker, mit welchem Passwort die bestehende Verbindung angemeldet ist (das Passwort selbst steht nirgends). */
+    private function PasswordHash(): string
+    {
+        return hash('sha256', 'shellyir:' . $this->ReadPropertyString('Password'));
     }
 
     public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
@@ -531,9 +542,7 @@ class ShellyIRController extends IPSModule
             return;
         }
         if ($this->GetBuffer('WSState') === 'open') {
-            $this->SendDebug('Anmeldung', 'Verbindung besteht – neu anmelden', 0);
-            $this->SendHello(1);
-            return;
+            return;   // Verbindung steht schon – nichts zu tun
         }
         if ($this->GetBuffer('FreshTCP') !== '1' && $this->ReopenParent()) {
             return;
@@ -665,6 +674,7 @@ class ShellyIRController extends IPSModule
         if ($id === 1 || $id === 2 || $id === 4) {
             // Verbunden und angemeldet
             $this->SetBuffer('Login', '');
+            $this->SetBuffer('WSPass', $this->PasswordHash());
             $this->SendDebug('Verbunden', self::Shorten($raw), 0);
             $this->SendDeviceInfoRequest();
             $wasDown = $this->GetBuffer('DownLogged') !== '';
@@ -763,7 +773,7 @@ class ShellyIRController extends IPSModule
 
     private function ResetConnection(): void
     {
-        foreach (['WSState', 'HTTP', 'RX', 'Frag', 'FragOp', 'WSAuth', 'Login'] as $name) {
+        foreach (['WSState', 'HTTP', 'RX', 'Frag', 'FragOp', 'WSAuth', 'Login', 'WSPass'] as $name) {
             $this->SetBuffer($name, '');
         }
         $this->SetTimerInterval('Connect', 0);
