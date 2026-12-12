@@ -2,6 +2,12 @@
 
 ## Version 1.0
 
+### Build 10 (12.12.2026)
+
+#### Behoben
+- Beim Modul-Update kam weiterhin „Connection reset by peer“ im Client Socket: Der Controller weiß nach dem Update nicht, ob auf der Verbindung schon ein WebSocket läuft. Ist das unklar, öffnet er die Verbindung jetzt zuerst sauber neu und baut den WebSocket erst danach auf. Meldet der Client Socket selbst eine neue Verbindung, geht es wie bisher direkt los.
+- Tasten verknüpfen: Auf der Seite „Wie“ kam „Bitte eine Variable wählen“, obwohl eine gewählt war, und die Taste wurde als „0“ angezeigt – die Skripte des Assistenten sehen Felder früherer Seiten nicht. Taste und Variable merkt sich jetzt das Modul. Seite heißt jetzt „Aktion“.
+
 ### Build 9 (12.12.2026)
 
 #### Neu

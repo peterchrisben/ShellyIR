@@ -612,8 +612,29 @@ Stub::FireTimer($ctl5, 'Connect');
 check('Fehler nach 30 s: neu öffnen', Stub::$instances[$socket]->applied === $before + 2);
 Stub::$objects[$socket]['status'] = 102;
 $GLOBALS['stub_parent_active'][$ctl5] = true;
+$before = Stub::$instances[$socket]->applied;
 Stub::FireTimer($ctl5, 'Connect');
-check('Verbunden: Handshake', str_starts_with(sentFrames($ctl5)[0]['handshake'] ?? '', 'GET /rpc'));
+check('Aktiv ohne Statusmeldung (z. B. nach Modul-Update): erst sauber neu öffnen, kein Handshake', Stub::$instances[$socket]->applied === $before + 1 && sentFrames($ctl5) === []);
+Stub::FireTimer($ctl5, 'Connect');
+check('Danach Handshake', str_starts_with(sentFrames($ctl5)[0]['handshake'] ?? '', 'GET /rpc'));
+// Client Socket meldet „aktiv“ (neue TCP-Verbindung): direkt Handshake, kein zusätzliches Öffnen
+$before = Stub::$instances[$socket]->applied;
+$n = count(Stub::$instances[$ctl5]->sentToParent);
+Stub::$instances[$ctl5]->MessageSink(time(), $socket, IM_CHANGESTATUS, [102]);
+Stub::FireTimer($ctl5, 'Connect');
+check('Neue TCP-Verbindung gemeldet: direkt Handshake', Stub::$instances[$socket]->applied === $before && str_starts_with(sentFrames($ctl5, $n)[0]['handshake'] ?? '', 'GET /rpc'));
+// Modul-Update mit verlorenem Zustand: kein Handshake auf der (vielleicht) offenen Verbindung
+feed($ctl5, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n");
+(function () {
+    foreach (['WSState', 'WSHost', 'FreshTCP', 'Login'] as $b) {
+        $this->SetBuffer($b, '');
+    }
+})->call(Stub::$instances[$ctl5]);
+$before = Stub::$instances[$socket]->applied;
+$n = count(Stub::$instances[$ctl5]->sentToParent);
+IPS_ApplyChanges($ctl5);
+Stub::FireTimer($ctl5, 'Connect');
+check('Update ohne Zustand: neu öffnen statt Handshake (kein „reset by peer“)', Stub::$instances[$socket]->applied === $before + 1 && sentFrames($ctl5, $n) === []);
 
 echo "12d Anlern-Assistent\n";
 // gehaltene Taste: drei Rahmen, getrennt durch lange Pausen → nur der erste wird gespeichert
@@ -696,15 +717,29 @@ $press = function (int $code) use ($ctl, &$tsL) {
 $items = json_decode(SIRF_WizardLinkKeyItems($remote), true);
 check('Seite „Taste“: Auswahl mit allen Tasten', $items[1]['name'] === 'LinkKey' && count($items[1]['options']) === count($codes) && $items[1]['value'] === $kA);
 check('Ungültige Taste → Meldung', SIRF_WizardLinkCheckKey($remote, 999) !== '' && SIRF_WizardLinkCheckKey($remote, $kA) === '');
-$items = json_decode(SIRF_WizardLinkKindItems($remote, $kA), true);
+$items = (SIRF_WizardLinkCheckKey($remote, $kA) === '' ? json_decode(SIRF_WizardLinkKindItems($remote), true) : []);
 check('Ohne Verknüpfung: kein „Entfernen“', count(end($items)['options']) === 2 && end($items)['value'] === 'variable');
 $wf = json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'][1]['popup'];
+// Skripte des Assistenten dürfen nur Felder der eigenen Seite nutzen (an der Anlage kamen frühere Felder nicht an, Build 9)
+$own = ['key' => ['LinkKey'], 'kind' => ['LinkKind'], 'script' => ['LinkScript'], 'variable' => ['LinkVariable'],
+    'how' => ['LinkMode', 'LinkValue', 'LinkMin', 'LinkMax', 'LinkText'], 'done' => []];
+$foreign = [];
+foreach ($wf['pages'] as $pg) {
+    preg_match_all('/\$(\w+)/', $pg['items'], $m);
+    $foreign = array_merge($foreign, array_map(fn ($v) => $pg['name'] . ' items: ' . $v, array_diff($m[1], ['id'])));
+    preg_match_all('/\$(\w+)/', ($pg['validate'] ?? '') . ' ' . $pg['nextPage'], $m);
+    $foreign = array_merge($foreign, array_map(fn ($v) => $pg['name'] . ': ' . $v, array_diff($m[1], ['id'], $own[$pg['name']])));
+}
+check('Assistent: Skripte nutzen nur Felder der eigenen Seite', $foreign === [], implode(', ', $foreign));
 check('Assistent: Seiten key/kind/script/variable/how/done, „Fertig“', array_column($wf['pages'], 'name') === ['key', 'kind', 'script', 'variable', 'how', 'done'] && $wf['closeCaption'] === 'Done');
 // Boolean umschalten (ohne Aktion → SetValue)
 $light = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Licht Wohnzimmer');
-$how = json_decode(SIRF_WizardLinkHowItems($remote, $kA, $light), true);
+SIRF_WizardLinkCheckKey($remote, $kA);
+SIRF_WizardLinkCheckVariable($remote, $light);
+$how = json_decode(SIRF_WizardLinkHowItems($remote), true);
+check('Seite „Aktion“ kennt Taste und Variable aus den Seiten davor', str_contains($how[0]['caption'], 'Licht Wohnzimmer') && !str_contains($how[0]['caption'], '„0“'), $how[0]['caption']);
 check('Boolean: Umschalten/Ein/Aus, keine Zahlenfelder', array_column($how[1]['options'], 'value') === ['toggle', 'on', 'off'] && $how[3]['items'][0]['visible'] === false);
-check('Speichern Boolean', SIRF_WizardLinkSaveVariable($remote, $kA, $light, 'toggle', 0, 0, 0, '') === '');
+check('Speichern Boolean', SIRF_WizardLinkSaveVariable($remote, 'toggle', 0, 0, 0, '') === '');
 check('Gilt sofort, Ziel als Referenz', in_array($light, Stub::$instances[$remote]->__references(), true));
 check('Seite „Gespeichert“ nennt die Verknüpfung', str_contains(json_decode(SIRF_WizardLinkDoneItems($remote), true)[0]['caption'], 'Licht Wohnzimmer'));
 check('Tastenliste im offenen Formular zeigt die Verknüpfung', str_contains(Stub::$instances[$remote]->__formFields()['KeySelection']['values'] ?? '', 'Licht Wohnzimmer'));
@@ -716,32 +751,37 @@ $items = json_decode(SIRF_WizardLinkKeyItems($remote), true);
 check('Nächste Taste vorgewählt', $items[1]['value'] === $kB);
 // Integer schrittweise hoch, begrenzt
 $dim = Stub_CreateVariable(VARIABLETYPE_INTEGER, 50, 'Dimmer');
-check('Untergrenze über Obergrenze → Meldung', SIRF_WizardLinkSaveVariable($remote, $kB, $dim, 'up', 10, 60, 50, '') !== '');
-check('Schritt 0 → Meldung', SIRF_WizardLinkSaveVariable($remote, $kB, $dim, 'up', 0, 0, 55, '') !== '');
-check('Speichern Integer hoch', SIRF_WizardLinkSaveVariable($remote, $kB, $dim, 'up', 10, 0, 55, '') === '');
+SIRF_WizardLinkCheckKey($remote, $kB);
+SIRF_WizardLinkCheckVariable($remote, $dim);
+check('Untergrenze über Obergrenze → Meldung', SIRF_WizardLinkSaveVariable($remote, 'up', 10, 60, 50, '') !== '');
+check('Schritt 0 → Meldung', SIRF_WizardLinkSaveVariable($remote, 'up', 0, 0, 55, '') !== '');
+check('Speichern Integer hoch', SIRF_WizardLinkSaveVariable($remote, 'up', 10, 0, 55, '') === '');
 $press($kB);
 check('Hoch um 10, höchstens 55', GetValue($dim) === 55);
-$how = json_decode(SIRF_WizardLinkHowItems($remote, $kB, $dim), true);
+$how = json_decode(SIRF_WizardLinkHowItems($remote), true);
 check('Bestehende Werte vorbelegt', $how[1]['value'] === 'up' && $how[3]['items'][2]['value'] == 55);
 // Variable mit Aktion → RequestAction
 $dev = Stub::CreateInstance('ActionDevice');
 $knx = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'KNX Licht', $dev);
-SIRF_WizardLinkSaveVariable($remote, $kC, $knx, 'on', 0, 0, 0, '');
+SIRF_WizardLinkCheckKey($remote, $kC);
+SIRF_WizardLinkCheckVariable($remote, $knx);
+SIRF_WizardLinkSaveVariable($remote, 'on', 0, 0, 0, '');
 $press($kC);
 check('Mit Aktion: Gerät geschaltet (RequestAction)', Stub::$instances[$dev]->requested === [true]);
 // Skript
 $script = Stub_CreateScript('Kino');
-check('Kein Skript → Meldung', SIRF_WizardLinkSaveScript($remote, $kD, 0) !== '');
-SIRF_WizardLinkSaveScript($remote, $kD, $script);
+SIRF_WizardLinkCheckKey($remote, $kD);
+check('Kein Skript → Meldung', SIRF_WizardLinkSaveScript($remote, 0) !== '');
+SIRF_WizardLinkSaveScript($remote, $script);
 $GLOBALS['stub_scripts_run'] = [];
 $press($kD);
 $run = $GLOBALS['stub_scripts_run'][0] ?? null;
 check('Skript gestartet mit Taste und Fernbedienung', $run !== null && $run[0] === $script && $run[1]['CODE'] === $kD && $run[1]['REMOTE'] === 'Waipu TV remote' && $run[1]['INSTANCE'] === $remote);
 check('Taste-Variable wird trotzdem aktualisiert', IPS_GetVariable(varByIdent($remote, 'Key' . $kD)['id'])['VariableUpdated'] > 0);
 // Entfernen
-$items = json_decode(SIRF_WizardLinkKindItems($remote, $kA), true);
+$items = (SIRF_WizardLinkCheckKey($remote, $kA) === '' ? json_decode(SIRF_WizardLinkKindItems($remote), true) : []);
 check('Mit Verknüpfung: „Bisher“ und „Entfernen“', count(end($items)['options']) === 3 && str_contains($items[0]['caption'], 'Licht Wohnzimmer'));
-check('Entfernen', SIRF_WizardLinkKind($remote, $kA, 'remove') === '' && !isset(json_decode(Stub::$instances[$remote]->__attrs()['Links'], true)[(string) $kA]));
+check('Entfernen', SIRF_WizardLinkKind($remote, 'remove') === '' && !isset(json_decode(Stub::$instances[$remote]->__attrs()['Links'], true)[(string) $kA]));
 check('Referenz abgemeldet', !in_array($light, Stub::$instances[$remote]->__references(), true) && in_array($dim, Stub::$instances[$remote]->__references(), true));
 // Ziel gelöscht → Warnung, kein Abbruch
 unset(Stub::$objects[$dim]);

@@ -55,7 +55,6 @@
       "Click „Next“ to link another key, otherwise „Done“.": "Für die nächste Taste auf „Weiter“ klicken, sonst „Fertig“.",
       "Currently: %s": "Bisher: %s",
       "Down by step": "Schrittweise runter",
-      "How": "Wie",
       "If the variable has an action (e.g. a KNX light), the device is switched.": "Hat die Variable eine Aktion (z. B. ein KNX-Licht), wird das Gerät geschaltet.",
       "Link": "Verknüpfung",
       "Link keys": "Tasten verknüpfen",
@@ -99,7 +98,8 @@
       "variable %d does not exist": "Variable %d gibt es nicht",
       "variable %d is missing": "Variable %d fehlt",
       "„%s“ → %s": "„%s“ → %s",
-      "„%s“ → „%s“": "„%s“ → „%s“"
+      "„%s“ → „%s“": "„%s“ → „%s“",
+      "Action": "Aktion"
     }
   }
 }

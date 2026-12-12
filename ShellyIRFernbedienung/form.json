@@ -146,29 +146,29 @@
           {
             "name": "kind",
             "caption": "What should happen?",
-            "items": "return json_decode(SIRF_WizardLinkKindItems($id, ($LinkKey ?? 0)), true);",
-            "validate": "return SIRF_WizardLinkKind($id, $LinkKey ?? 0, $LinkKind ?? '');",
+            "items": "return json_decode(SIRF_WizardLinkKindItems($id), true);",
+            "validate": "return SIRF_WizardLinkKind($id, $LinkKind ?? '');",
             "nextPage": "return ($LinkKind ?? '') == 'remove' ? 'done' : ($LinkKind ?? 'variable');"
           },
           {
             "name": "script",
             "caption": "Script",
-            "items": "return json_decode(SIRF_WizardLinkScriptItems($id, ($LinkKey ?? 0)), true);",
-            "validate": "return SIRF_WizardLinkSaveScript($id, $LinkKey ?? 0, $LinkScript ?? 0);",
+            "items": "return json_decode(SIRF_WizardLinkScriptItems($id), true);",
+            "validate": "return SIRF_WizardLinkSaveScript($id, $LinkScript ?? 0);",
             "nextPage": "done"
           },
           {
             "name": "variable",
             "caption": "Variable",
-            "items": "return json_decode(SIRF_WizardLinkVariableItems($id, ($LinkKey ?? 0)), true);",
+            "items": "return json_decode(SIRF_WizardLinkVariableItems($id), true);",
             "validate": "return SIRF_WizardLinkCheckVariable($id, $LinkVariable ?? 0);",
             "nextPage": "how"
           },
           {
             "name": "how",
-            "caption": "How",
-            "items": "return json_decode(SIRF_WizardLinkHowItems($id, ($LinkKey ?? 0), ($LinkVariable ?? 0)), true);",
-            "validate": "return SIRF_WizardLinkSaveVariable($id, $LinkKey ?? 0, $LinkVariable ?? 0, $LinkMode ?? '', $LinkValue ?? 0, $LinkMin ?? 0, $LinkMax ?? 0, $LinkText ?? '');",
+            "caption": "Action",
+            "items": "return json_decode(SIRF_WizardLinkHowItems($id), true);",
+            "validate": "return SIRF_WizardLinkSaveVariable($id, $LinkMode ?? '', $LinkValue ?? 0, $LinkMin ?? 0, $LinkMax ?? 0, $LinkText ?? '');",
             "nextPage": "done"
           },
           {

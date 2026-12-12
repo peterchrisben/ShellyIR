@@ -9,6 +9,9 @@ declare(strict_types=1);
  * Gespeichert im Attribut „Links“: {"<Code>": {"Type": "script"|"variable", "Target": ID, "Mode": …, "Value": …,
  * "Min": …, "Max": …, "Text": …}}. Eingerichtet wird über den Assistenten „Tasten verknüpfen“; die Verknüpfung gilt
  * sofort (kein „Änderungen übernehmen“), Ziele werden als Referenz angemeldet.
+ *
+ * Die Skripte des Assistenten sehen nur die Felder der eigenen Seite zuverlässig (an der Anlage: Taste aus Seite 1
+ * kam auf Seite 5 nicht an). Deshalb merkt sich das Modul Taste und Variable selbst (Buffer LinkKey, LinkVariable).
  */
 trait ShellyIRLinks
 {
@@ -49,12 +52,17 @@ trait ShellyIRLinks
 
     public function WizardLinkCheckKey(int $Key): string
     {
-        return isset($this->Remote()['keys'][(string) $Key]) ? '' : $this->Translate('Please choose a key.');
+        if (!isset($this->Remote()['keys'][(string) $Key])) {
+            return $this->Translate('Please choose a key.');
+        }
+        $this->SetBuffer('LinkKey', (string) $Key);
+        return '';
     }
 
     /** Seite „Was soll passieren?“ – vorgewählt ist die bestehende Art der Verknüpfung. */
-    public function WizardLinkKindItems(int $Key): string
+    public function WizardLinkKindItems(): string
     {
+        $Key = (int) $this->GetBuffer('LinkKey');
         $link = $this->Links()[(string) $Key] ?? null;
         $options = [
             ['caption' => $this->Translate('Change a variable (e.g. switch light, set scene)'), 'value' => 'variable'],
@@ -71,8 +79,9 @@ trait ShellyIRLinks
     }
 
     /** „Verknüpfung entfernen“ wird sofort ausgeführt; sonst nur prüfen. */
-    public function WizardLinkKind(int $Key, string $Kind): string
+    public function WizardLinkKind(string $Kind): string
     {
+        $Key = (int) $this->GetBuffer('LinkKey');
         if ($Kind !== 'remove') {
             return in_array($Kind, ['variable', 'script'], true) ? '' : $this->Translate('Please choose what should happen.');
         }
@@ -82,8 +91,9 @@ trait ShellyIRLinks
         return '';
     }
 
-    public function WizardLinkScriptItems(int $Key): string
+    public function WizardLinkScriptItems(): string
     {
+        $Key = (int) $this->GetBuffer('LinkKey');
         $link = $this->Links()[(string) $Key] ?? [];
         return (string) json_encode([
             ['type' => 'Label', 'caption' => $this->Translate('The script receives REMOTE, KEY, CODE and INSTANCE in $_IPS.')],
@@ -92,8 +102,9 @@ trait ShellyIRLinks
         ]);
     }
 
-    public function WizardLinkSaveScript(int $Key, int $Script): string
+    public function WizardLinkSaveScript(int $Script): string
     {
+        $Key = (int) $this->GetBuffer('LinkKey');
         if (!IPS_ScriptExists($Script)) {
             return $this->Translate('Please choose a script.');
         }
@@ -104,8 +115,9 @@ trait ShellyIRLinks
         return '';
     }
 
-    public function WizardLinkVariableItems(int $Key): string
+    public function WizardLinkVariableItems(): string
     {
+        $Key = (int) $this->GetBuffer('LinkKey');
         $link = $this->Links()[(string) $Key] ?? [];
         return (string) json_encode([
             ['type' => 'Label', 'caption' => $this->Translate('If the variable has an action (e.g. a KNX light), the device is switched.')],
@@ -116,15 +128,21 @@ trait ShellyIRLinks
 
     public function WizardLinkCheckVariable(int $Variable): string
     {
-        return IPS_VariableExists($Variable) ? '' : $this->Translate('Please choose a variable.');
+        if (!IPS_VariableExists($Variable)) {
+            return $this->Translate('Please choose a variable.');
+        }
+        $this->SetBuffer('LinkVariable', (string) $Variable);
+        return '';
     }
 
     /**
      * Seite „Wie?“ – je nach Typ der Variable. Alle Felder stehen immer im Formular (nicht passende unsichtbar),
      * damit das Speicher-Skript jedes Feld kennt.
      */
-    public function WizardLinkHowItems(int $Key, int $Variable): string
+    public function WizardLinkHowItems(): string
     {
+        $Key = (int) $this->GetBuffer('LinkKey');
+        $Variable = (int) $this->GetBuffer('LinkVariable');
         $type = IPS_VariableExists($Variable) ? IPS_GetVariable($Variable)['VariableType'] : VARIABLETYPE_BOOLEAN;
         $link = $this->Links()[(string) $Key] ?? [];
         $same = ($link['Type'] ?? '') === 'variable' && (int) $link['Target'] === $Variable;
@@ -154,8 +172,10 @@ trait ShellyIRLinks
         ]);
     }
 
-    public function WizardLinkSaveVariable(int $Key, int $Variable, string $Mode, float $Value, float $Min, float $Max, string $Text): string
+    public function WizardLinkSaveVariable(string $Mode, float $Value, float $Min, float $Max, string $Text): string
     {
+        $Key = (int) $this->GetBuffer('LinkKey');
+        $Variable = (int) $this->GetBuffer('LinkVariable');
         if (!IPS_VariableExists($Variable)) {
             return $this->Translate('Please choose a variable.');
         }

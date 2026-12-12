@@ -99,6 +99,8 @@ class ShellyIRController extends IPSModule
                     break;
                 }
                 $this->SendDebug('Client Socket', 'Status ' . (int) $Data[0], 0);
+                // Aktiv geworden = neue TCP-Verbindung, auf der noch kein WebSocket läuft
+                $this->SetBuffer('FreshTCP', (int) $Data[0] === IS_ACTIVE ? '1' : '');
                 $this->ResetConnection();
                 $this->ConnectSoon();
                 break;
@@ -533,7 +535,29 @@ class ShellyIRController extends IPSModule
             $this->SendHello(1);
             return;
         }
+        if ($this->GetBuffer('FreshTCP') !== '1' && $this->ReopenParent()) {
+            return;
+        }
         $this->StartHandshake();
+    }
+
+    /**
+     * Ist unklar, ob auf der bestehenden TCP-Verbindung schon ein WebSocket läuft (z. B. nach einem Modul-Update),
+     * wird sie zuerst von Symcon-Seite sauber neu geöffnet. Ein Verbindungsaufbau auf einem offenen WebSocket wäre
+     * für das Gerät ein ungültiger Rahmen – es trennt dann hart („Connection reset by peer“).
+     */
+    private function ReopenParent(): bool
+    {
+        $parent = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($parent <= 0 || !IPS_InstanceExists($parent)) {
+            return false;
+        }
+        $this->SendDebug('Client Socket', 'Verbindung neu öffnen, bevor der WebSocket aufgebaut wird', 0);
+        $this->SetBuffer('ParentReopen', (string) time());
+        $this->SetBuffer('FreshTCP', '1');
+        @IPS_ApplyChanges($parent);
+        $this->SetTimerInterval('Connect', 1000);
+        return true;
     }
 
     /** Weicht die Einstellung des Client Socket von den Vorgaben des Controllers ab (Adresse, Port, offen)? */
@@ -592,6 +616,7 @@ class ShellyIRController extends IPSModule
             return;
         }
         $this->ResetConnection();
+        $this->SetBuffer('FreshTCP', '');   // diese TCP-Verbindung ist jetzt verbraucht
         $this->SetBuffer('WSState', 'handshake');
         $this->SetBuffer('WSHost', $this->Host());
         $this->SendDebug('Verbindungsaufbau', 'WebSocket zu ' . $this->Host(), 0);
