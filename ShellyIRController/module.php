@@ -67,6 +67,17 @@ class ShellyIRController extends IPSModule
         }
         $this->RequireParent(ShellyIRGuid::CLIENT_SOCKET);   // legt den Client Socket an, falls noch keiner verbunden ist
         $this->RegisterParent();
+
+        // Besteht die WebSocket-Verbindung zum selben Gerät schon (z. B. nach einem Modul-Update oder „Änderungen
+        // übernehmen“), bleibt sie stehen. Ein neuer Verbindungsaufbau auf der offenen Verbindung wäre für das Gerät
+        // ein ungültiger Rahmen: Es trennt hart („Connection reset by peer“), und zwei Anmeldungen laufen durcheinander.
+        $state = $this->GetBuffer('WSState');
+        if (($state === 'open' || $state === 'handshake') && $this->GetBuffer('WSHost') === $this->Host() && $this->HasActiveParent()) {
+            if ($state === 'open') {
+                $this->SetTimerInterval('Connect', 1000);   // nur neu anmelden – das Passwort kann sich geändert haben
+            }
+            return;
+        }
         $this->ResetConnection();
         $this->ConnectSoon();
     }
@@ -510,7 +521,35 @@ class ShellyIRController extends IPSModule
             $this->SetTimerInterval('Connect', 30 * 1000);
             return;
         }
+        if ($this->ParentConfigDiffers()) {
+            // Andere Adresse: Client Socket umstellen, er verbindet neu – erst danach den WebSocket aufbauen
+            $this->ResetConnection();
+            $this->PrepareParent();
+            $this->SetTimerInterval('Connect', 5 * 1000);
+            return;
+        }
+        if ($this->GetBuffer('WSState') === 'open') {
+            $this->SendDebug('Anmeldung', 'Verbindung besteht – neu anmelden', 0);
+            $this->SendHello(1);
+            return;
+        }
         $this->StartHandshake();
+    }
+
+    /** Weicht die Einstellung des Client Socket von den Vorgaben des Controllers ab (Adresse, Port, offen)? */
+    private function ParentConfigDiffers(): bool
+    {
+        $parent = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($parent <= 0 || !IPS_InstanceExists($parent)) {
+            return false;
+        }
+        $current = json_decode(IPS_GetConfiguration($parent), true);
+        foreach (json_decode($this->GetConfigurationForParent(), true) as $key => $value) {
+            if (!is_array($current) || !array_key_exists($key, $current) || $current[$key] !== $value) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -526,14 +565,7 @@ class ShellyIRController extends IPSModule
             return;
         }
         $wanted = json_decode($this->GetConfigurationForParent(), true);
-        $current = json_decode(IPS_GetConfiguration($parent), true);
-        $changed = false;
-        foreach ($wanted as $key => $value) {
-            if (!is_array($current) || !array_key_exists($key, $current) || $current[$key] !== $value) {
-                $changed = true;
-            }
-        }
-        if ($changed) {
+        if ($this->ParentConfigDiffers()) {
             $this->SendDebug('Client Socket', 'Übernehme ' . json_encode($wanted), 0);
             IPS_SetConfiguration($parent, (string) json_encode($wanted));
         } elseif ((int) IPS_GetInstance($parent)['InstanceStatus'] < 200) {
@@ -561,6 +593,7 @@ class ShellyIRController extends IPSModule
         }
         $this->ResetConnection();
         $this->SetBuffer('WSState', 'handshake');
+        $this->SetBuffer('WSHost', $this->Host());
         $this->SendDebug('Verbindungsaufbau', 'WebSocket zu ' . $this->Host(), 0);
         $this->SendRaw(ShellyIRWebSocket::HandshakeRequest($this->Host(), '/rpc', base64_encode(random_bytes(16))));
         $this->SetTimerInterval('Connect', self::HANDSHAKE_SECONDS * 1000);
@@ -574,6 +607,7 @@ class ShellyIRController extends IPSModule
     {
         // Sys.GetConfig ist geschützt: Antwortet das Gerät, ist Symcon angemeldet (Shelly.GetDeviceInfo wäre es nicht).
         // id 1 ohne Anmeldung, id 2 und 4 mit Anmeldung (zwei Schreibweisen von nc)
+        $this->SetBuffer('Login', (string) $id);   // nur die Antwort auf genau diese Anfrage zählt
         $request = ['id' => $id, 'src' => $this->Source(), 'method' => 'Sys.GetConfig'];
         if ($id > 1) {
             $request['auth'] = json_decode($this->GetBuffer('WSAuth'), true);
@@ -584,6 +618,11 @@ class ShellyIRController extends IPSModule
     private function HandleResponse(array $message, string $raw): void
     {
         $id = (int) $message['id'];
+        if (($id === 1 || $id === 2 || $id === 4) && (string) $id !== $this->GetBuffer('Login')) {
+            // Antwort auf eine ältere Anmeldung (z. B. vor einem Neuaufbau) – darf die laufende nicht stören
+            $this->SendDebug('Antwort ' . $id, 'Gehört zu keiner laufenden Anmeldung – ignoriert', 0);
+            return;
+        }
         if (isset($message['error'])) {
             $code = (int) ($message['error']['code'] ?? 0);
             $this->SendDebug('Antwort ' . $id, self::Shorten($raw), 0);
@@ -600,6 +639,7 @@ class ShellyIRController extends IPSModule
         }
         if ($id === 1 || $id === 2 || $id === 4) {
             // Verbunden und angemeldet
+            $this->SetBuffer('Login', '');
             $this->SendDebug('Verbunden', self::Shorten($raw), 0);
             $this->SendDeviceInfoRequest();
             $wasDown = $this->GetBuffer('DownLogged') !== '';
@@ -698,7 +738,7 @@ class ShellyIRController extends IPSModule
 
     private function ResetConnection(): void
     {
-        foreach (['WSState', 'HTTP', 'RX', 'Frag', 'FragOp', 'WSAuth'] as $name) {
+        foreach (['WSState', 'HTTP', 'RX', 'Frag', 'FragOp', 'WSAuth', 'Login'] as $name) {
             $this->SetBuffer($name, '');
         }
         $this->SetTimerInterval('Connect', 0);

@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 8 (12.12.2026)
+
+#### Behoben
+- Nach jedem Modul-Update (und bei „Änderungen übernehmen“) baute der Controller die Verbindung auf der noch offenen WebSocket-Verbindung neu auf. Das Gerät trennte hart („Connection reset by peer“ im Client Socket), zwei Anmeldungen liefen durcheinander, und es kam „Gerät lehnt das Passwort ab“, teils blieb der Status rot. Jetzt bleibt eine bestehende Verbindung zum selben Gerät stehen, der Controller meldet sich darauf nur neu an. Antworten, die zu keiner laufenden Anmeldung gehören, werden ignoriert.
+
 ### Build 7 (12.12.2026)
 
 #### Geändert

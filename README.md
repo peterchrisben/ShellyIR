@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 7)
+Aktuelle Version: 1.0 (Build 8)
 
 ## Voraussetzungen
 
