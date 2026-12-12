@@ -24,7 +24,8 @@ class ShellyIRController extends IPSModule
     private const STALE_SECONDS = 150;      // ohne Lebenszeichen gilt die Verbindung danach als gestört
     private const HANDSHAKE_SECONDS = 15;   // so lange wird auf die Antwort zum Verbindungsaufbau gewartet
     private const PAGES_MAX = 100;          // Schutz beim seitenweisen Lesen der Fernbedienungen (je Seite nur wenige Einträge)
-    private const RX_LIMIT = 262144;        // unvollständige Empfangsdaten darüber gelten als „aus dem Takt“
+    private const RX_LIMIT = 262144;
+    private const REOPEN_SECONDS = 30;      // Client Socket im Fehlerzustand höchstens so oft neu öffnen        // unvollständige Empfangsdaten darüber gelten als „aus dem Takt“
 
     public function Create()
     {
@@ -107,7 +108,7 @@ class ShellyIRController extends IPSModule
     {
         switch ($Ident) {
             case 'Connect':
-                $this->StartHandshake();
+                $this->Connect();
                 break;
             case 'KeepAlive':
                 $this->KeepAlive();
@@ -207,7 +208,7 @@ class ShellyIRController extends IPSModule
                 $this->SetBuffer('LastRX', (string) time());
                 $this->SetTimerInterval('Connect', 0);
                 $this->SetTimerInterval('KeepAlive', self::ALIVE_SECONDS * 1000);
-                $this->SendHello(false);
+                $this->SendHello(1);
                 $state = 'open';
             }
             if ($state !== 'open' || $bytes === '') {
@@ -343,17 +344,65 @@ class ShellyIRController extends IPSModule
 
     // -------------------------------------------------- WebSocket-Verbindung
 
+    /** Verbindungsaufbau in 1 s im eigenen Thread (nicht aus ApplyChanges/MessageSink senden oder den Client Socket ändern). */
     private function ConnectSoon(): void
     {
         if ($this->Host() === '') {
             return;
         }
-        if (!$this->HasActiveParent()) {
-            $this->SetStatusIfChanged(self::STATUS_NO_CONNECTION);
+        $this->SetStatusIfChanged($this->HasActiveParent() ? self::STATUS_CONNECTING : self::STATUS_NO_CONNECTION);
+        $this->SetTimerInterval('Connect', 1000);
+    }
+
+    /** Client Socket in Ordnung bringen und – wenn er verbunden ist – den WebSocket aufbauen. */
+    private function Connect(): void
+    {
+        $this->SetTimerInterval('Connect', 0);
+        if ($this->Host() === '') {
             return;
         }
-        $this->SetStatusIfChanged(self::STATUS_CONNECTING);
-        $this->SetTimerInterval('Connect', 1000);   // eigener Thread, nicht aus ApplyChanges/MessageSink senden
+        if (!$this->HasActiveParent()) {
+            $this->PrepareParent();
+            // Ist der Client Socket danach verbunden, meldet er das (IM_CHANGESTATUS) – sonst später neu versuchen
+            $this->SetStatusIfChanged(self::STATUS_NO_CONNECTION);
+            $this->SetTimerInterval('Connect', 30 * 1000);
+            return;
+        }
+        $this->StartHandshake();
+    }
+
+    /**
+     * Symcon trägt die Vorgaben aus GetConfigurationForParent (Adresse, Port 80, offen) zwar in den Client Socket ein,
+     * übernimmt sie aber erst mit „Änderungen übernehmen“ dort (Chris' Anlage, Build 1). Deshalb übernimmt der
+     * Controller sie selbst. Steht der Client Socket auf Fehler (Gerät war nicht erreichbar), wird er neu geöffnet.
+     * Es werden nur die Werte gesetzt, die der Controller ohnehin vorgibt (im Client Socket gesperrt).
+     */
+    private function PrepareParent(): void
+    {
+        $parent = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($parent <= 0 || !IPS_InstanceExists($parent)) {
+            return;
+        }
+        $wanted = json_decode($this->GetConfigurationForParent(), true);
+        $current = json_decode(IPS_GetConfiguration($parent), true);
+        $changed = false;
+        foreach ($wanted as $key => $value) {
+            if (!is_array($current) || !array_key_exists($key, $current) || $current[$key] !== $value) {
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $this->SendDebug('Client Socket', 'Übernehme ' . json_encode($wanted), 0);
+            IPS_SetConfiguration($parent, (string) json_encode($wanted));
+        } elseif ((int) IPS_GetInstance($parent)['InstanceStatus'] < 200) {
+            return;   // richtig eingestellt und nicht im Fehler (z. B. gerade beim Verbinden)
+        } elseif (time() - (int) $this->GetBuffer('ParentReopen') < self::REOPEN_SECONDS) {
+            return;   // Gerät weiter nicht erreichbar – nicht im Sekundentakt neu öffnen
+        } else {
+            $this->SendDebug('Client Socket', 'Fehler ' . IPS_GetInstance($parent)['InstanceStatus'] . ' – neu öffnen', 0);
+        }
+        $this->SetBuffer('ParentReopen', (string) time());
+        @IPS_ApplyChanges($parent);
     }
 
     private function StartHandshake(): void
@@ -379,11 +428,12 @@ class ShellyIRController extends IPSModule
      * Erste Anfrage über den WebSocket. Damit meldet sich Symcon beim Gerät an (Absender „src“) – danach schickt
      * das Gerät seine Ereignisse. Ist ein Passwort gesetzt, kommt zuerst 401 mit den Angaben für die Anmeldung.
      */
-    private function SendHello(bool $withAuth): void
+    private function SendHello(int $id): void
     {
         // Sys.GetConfig ist geschützt: Antwortet das Gerät, ist Symcon angemeldet (Shelly.GetDeviceInfo wäre es nicht).
-        $request = ['id' => $withAuth ? 2 : 1, 'src' => $this->Source(), 'method' => 'Sys.GetConfig'];
-        if ($withAuth) {
+        // id 1 ohne Anmeldung, id 2 und 4 mit Anmeldung (zwei Schreibweisen von nc)
+        $request = ['id' => $id, 'src' => $this->Source(), 'method' => 'Sys.GetConfig'];
+        if ($id > 1) {
             $request['auth'] = json_decode($this->GetBuffer('WSAuth'), true);
         }
         $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode($request)));
@@ -396,14 +446,17 @@ class ShellyIRController extends IPSModule
             $code = (int) ($message['error']['code'] ?? 0);
             $this->SendDebug('Antwort ' . $id, self::Shorten($raw), 0);
             if ($code === 401 && $id === 1) {
-                $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''));
+                $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''), false);
+            } elseif ($code === 401 && $id === 2) {
+                // Zweite Schreibweise versuchen (nc als Zahl wie bei älterer Firmware), bevor „Passwort falsch“ gemeldet wird
+                $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''), true);
             } elseif ($code === 401) {
                 $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
                 $this->LogOnce('auth', $this->Translate('Device rejected the password'), KL_ERROR);
             }
             return;
         }
-        if ($id === 1 || $id === 2) {
+        if ($id === 1 || $id === 2 || $id === 4) {
             // Verbunden und angemeldet
             $this->SendDebug('Verbunden', self::Shorten($raw), 0);
             $this->SendDeviceInfoRequest();
@@ -432,7 +485,7 @@ class ShellyIRController extends IPSModule
     }
 
     /** 401 über den WebSocket: Anmeldung nach Shelly-Doku (ha2 = SHA256("dummy_method:dummy_uri")). */
-    private function AnswerWebSocketChallenge(string $challenge): void
+    private function AnswerWebSocketChallenge(string $challenge, bool $numericNc): void
     {
         $password = $this->ReadPropertyString('Password');
         if ($password === '') {
@@ -446,8 +499,10 @@ class ShellyIRController extends IPSModule
             $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
             return;
         }
-        $cnonce = (string) random_int(100000000, 999999999);
-        $nc = '00000001';
+        // cnonce muss eine Zahl sein (als Text abgelehnt: Build 1, „Passwort falsch“ bei richtigem Passwort).
+        // nc: ab Firmware 2.0 Text aus 8 Hex-Ziffern; ältere Firmware schickt nc als Zahl mit und erwartet sie so zurück.
+        $cnonce = random_int(100000000, 999999999);
+        $nc = ($numericNc || isset($c['nc'])) ? (int) ($c['nc'] ?? 1) : '00000001';
         $ha1 = hash('sha256', 'admin:' . $c['realm'] . ':' . $password);
         $ha2 = hash('sha256', 'dummy_method:dummy_uri');
         $this->SetBuffer('WSAuth', (string) json_encode([
@@ -459,8 +514,8 @@ class ShellyIRController extends IPSModule
             'response'  => hash('sha256', $ha1 . ':' . $c['nonce'] . ':' . $nc . ':' . $cnonce . ':auth:' . $ha2),
             'algorithm' => 'SHA-256'
         ]));
-        $this->SendDebug('Anmeldung', 'Anmeldung mit Passwort', 0);
-        $this->SendHello(true);
+        $this->SendDebug('Anmeldung', 'Anmeldung mit Passwort (nc ' . json_encode($nc) . ')', 0);
+        $this->SendHello($numericNc ? 4 : 2);
     }
 
     /** Lebenszeichen: kleine Anfrage schicken; bleibt jede Antwort aus, Verbindung neu aufbauen. */

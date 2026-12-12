@@ -226,6 +226,13 @@ function IPS_GetInstanceListByModuleID(string $guid): array
     $class = $GLOBALS['stub_modules'][$guid] ?? null;
     return $class === null ? [] : array_keys(array_filter(Stub::$instances, fn ($m) => $m instanceof $class));
 }
+function IPS_SetConfiguration(int $id, string $config): bool
+{
+    foreach (json_decode($config, true) as $k => $v) {
+        Stub::$instances[$id]->__setProp($k, $v);
+    }
+    return true;
+}
 function AC_GetLoggingStatus(int $archive, int $variable): bool
 {
     return (bool) ($GLOBALS['stub_archived'][$variable] ?? false);
@@ -433,7 +440,7 @@ class IPSModule
     protected function ConnectParent($guid) {}
     protected function RequireParent($guid) {}
     protected function ForceParent($guid) {}
-    protected function HasActiveParent() { return true; }
+    protected function HasActiveParent() { return $GLOBALS['stub_parent_active'][$this->InstanceID] ?? true; }
     protected function SetReceiveDataFilter($f) {}
     protected function SetForwardDataFilter($f) {}
     protected function SendDataToParent($json) { $this->sentToParent[] = $json; Stub::Log("[→PARENT] $json"); return ''; }

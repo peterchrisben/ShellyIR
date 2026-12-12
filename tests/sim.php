@@ -15,6 +15,7 @@ $root = dirname(__DIR__);
 Stub::LoadModule($root . '/ShellyIRController');
 Stub::LoadModule($root . '/ShellyIRFernbedienung');
 Stub::LoadModule($root . '/ShellyIRKonfigurator');
+Stub::$echoDebug = getenv('SIM_VERBOSE') === '1';
 
 // --------------------------------------------------------------- Testgerät
 
@@ -121,6 +122,25 @@ class TestController extends ShellyIRController
     protected function HttpPost(string $url, string $body, array $headers, int $timeout): array
     {
         return FakeShelly::Http($body, $headers);
+    }
+}
+
+/** Client Socket mit Properties wie in Symcon */
+class FakeClientSocket extends IPSModule
+{
+    public int $applied = 0;
+
+    public function Create()
+    {
+        parent::Create();
+        $this->RegisterPropertyString('Host', '');
+        $this->RegisterPropertyInteger('Port', 0);
+        $this->RegisterPropertyBoolean('Open', false);
+    }
+
+    public function ApplyChanges()
+    {
+        $this->applied++;
     }
 }
 
@@ -235,7 +255,8 @@ check('Änderung an beide Fernbedienungen gemeldet', count(Stub::$instances[$ctl
 $form = json_decode(Stub::Call($ctl, 'GetConfigurationForm'), true);
 $overview = $form['actions'][0]['caption'];
 check('Überblick im Formular', $GLOBALS['stub_language'] !== 'de' || $overview === 'IRG4 (shellyirg4-98c37711cfe8) · Firmware 2.2.2-ir · 2 Fernbedienungen, 39 Tasten', $overview);
-check('Versionszeile unten', str_starts_with(end($form['actions'])['caption'], 'ShellyIR 1.0 (Build 1)'));
+$lib = json_decode((string) file_get_contents($root . '/library.json'), true);
+check('Versionszeile unten', str_starts_with(end($form['actions'])['caption'], 'ShellyIR ' . $lib['version'] . ' (Build ' . $lib['build'] . ')'));
 
 echo "3 Konfigurator\n";
 $cfg = Stub::CreateInstance('TestConfigurator', [], $ctl);
@@ -394,6 +415,7 @@ $n = count(Stub::$instances[$ctl2]->sentToParent);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'src' => 'x', 'error' => ['code' => 401, 'message' => $challenge]])));
 $sent = sentFrames($ctl2, $n);
 check('Zweiter Versuch mit Anmeldung (id 2)', ($sent[0]['json']['id'] ?? 0) === 2 && FakeShelly::WsAuthOk($sent[0]['json']['auth']));
+check('cnonce als Zahl, nc als 8 Hex-Ziffern', is_int($sent[0]['json']['auth']['cnonce']) && $sent[0]['json']['auth']['nc'] === '00000001');
 feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
 check('Angemeldet, Status aktiv', Stub::$objects[$ctl2]['status'] === 102);
 Stub::FireTimer($ctl2, 'Reload');
@@ -404,6 +426,8 @@ IPS_ApplyChanges($ctl2);
 connect($ctl2);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 2, 'error' => ['code' => 401, 'message' => $challenge]])));
+check('Zweite Schreibweise versucht (id 4), noch kein Fehler', Stub::$objects[$ctl2]['status'] !== 202);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 4, 'error' => ['code' => 401, 'message' => $challenge]])));
 check('Falsches Passwort: Status „Passwort falsch“', Stub::$objects[$ctl2]['status'] === 202);
 check('SIR_SendCode mit falschem Passwort scheitert', SIR_SendCode($ctl2, 235) === false);
 FakeShelly::$password = '';
@@ -419,6 +443,31 @@ Stub::FireTimer($ctl3, 'Connect');   // Handshake ohne Antwort
 check('Keine Antwort → neuer Versuch', Stub::$instances[$ctl3]->__timers()['Connect']['interval'] === 30000);
 $ctl4 = Stub::CreateInstance('TestController', []);
 check('Ohne Adresse: inaktiv, Instanz angelegt', Stub::$objects[$ctl4]['status'] === 104);
+
+echo "12b Client Socket übernehmen\n";
+$socket = Stub::CreateInstance('FakeClientSocket');
+$ctl5 = Stub::CreateInstance('TestController', [], $socket);
+$GLOBALS['stub_parent_active'][$ctl5] = false;
+IPS_SetProperty($ctl5, 'Host', '192.168.2.52');
+IPS_ApplyChanges($ctl5);
+check('Ohne Verbindung: Status 200, Versuch geplant', Stub::$objects[$ctl5]['status'] === 200 && Stub::$instances[$ctl5]->__timers()['Connect']['interval'] === 1000);
+$before = Stub::$instances[$socket]->applied;
+Stub::FireTimer($ctl5, 'Connect');
+check('Werte im Client Socket übernommen', IPS_GetProperty($socket, 'Host') === '192.168.2.52' && IPS_GetProperty($socket, 'Port') === 80 && IPS_GetProperty($socket, 'Open') === true);
+check('Client Socket übernommen (ApplyChanges)', Stub::$instances[$socket]->applied === $before + 1);
+check('Neuer Versuch in 30 s', Stub::$instances[$ctl5]->__timers()['Connect']['interval'] === 30000);
+Stub::$objects[$socket]['status'] = 200;   // Gerät nicht erreichbar
+Stub::FireTimer($ctl5, 'Connect');
+check('Fehler kurz danach: nicht sofort neu öffnen', Stub::$instances[$socket]->applied === $before + 1);
+(function () {
+    $this->SetBuffer('ParentReopen', (string) (time() - 40));
+})->call(Stub::$instances[$ctl5]);
+Stub::FireTimer($ctl5, 'Connect');
+check('Fehler nach 30 s: neu öffnen', Stub::$instances[$socket]->applied === $before + 2);
+Stub::$objects[$socket]['status'] = 102;
+$GLOBALS['stub_parent_active'][$ctl5] = true;
+Stub::FireTimer($ctl5, 'Connect');
+check('Verbunden: Handshake', str_starts_with(sentFrames($ctl5)[0]['handshake'] ?? '', 'GET /rpc'));
 
 echo "13 Formulare\n";
 $inputs = ['ValidationTextBox', 'PasswordTextBox', 'NumberSpinner', 'Select', 'SelectVariable', 'SelectInstance', 'SelectObject', 'SelectScript', 'IntervalBox'];

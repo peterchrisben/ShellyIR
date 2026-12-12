@@ -10,11 +10,14 @@
 | Mehrfachdruck | Stumm 3× schnell → 3 Aktualisierungen | sofort | offen |
 | Senden | „Test senden“ und „Senden erlauben“ → Knopf in der Visu | sofort | offen |
 | Änderung im Gerät | Taste in der Weboberfläche anlernen/löschen → Variable kommt/geht nach wenigen Sekunden | sofort | offen |
-| Passwort | Passwortschutz im Gerät ein → ohne Passwort Status „Passwort fehlt“, mit Passwort grün, Tasten kommen weiter | später | offen |
+| Passwort | Passwortschutz im Gerät ein → ohne Passwort Status „Passwort fehlt“, mit Passwort grün, Tasten kommen weiter (Build 1: „Passwort falsch“ trotz richtigem Passwort → Build 2) | sofort | offen |
+| Client Socket | Neue Controller-Instanz: Client Socket bekommt Adresse/Port ohne eigenes „Übernehmen“ (Build 1: musste von Hand übernommen werden → Build 2) | sofort | offen |
 | Verbindungsverlust | Gerät kurz vom Strom → Warnung, danach „Wieder verbunden“ (lila) und Tasten kommen wieder | später | offen |
 | Lebenszeichen | Debug: jede Minute Shelly.GetDeviceInfo, keine Trennung im Dauerbetrieb | nach 1 Tag | offen |
 
 ## Ideen für die nächsten Builds
+
+- Einrichtungsassistent (Symcon 9.1, PopupButton mit `pages`, automatisch per PopupAlert): Anlern-Assistent in der Fernbedienung, Einrichtung des Controllers.
 
 - Langer Druck (aus dem Rohsignal nach dem Loslassen, Wiederholrahmen zählen) und Doppelklick als eigene Variablen.
 - Anlernen aus Symcon über das Rohsignal (Taste drücken → Name eingeben → speichern), ohne den Ablauf der Weboberfläche.
