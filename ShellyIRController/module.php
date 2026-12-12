@@ -754,6 +754,24 @@ class ShellyIRController extends IPSModule
         $this->UpdateFormField('ConnLog', 'values', (string) json_encode($this->ConnLogRows()));
     }
 
+    /**
+     * Verbindungsprotokoll als Text (älteste Einträge oben) – für „Als Text anzeigen“/„Herunterladen“ im Formular
+     * und zum Weitergeben bei Fehlermeldungen. Enthält kein Passwort.
+     */
+    public function GetConnectionLog(): string
+    {
+        $lines = [
+            ShellyIRVersion::Text(),
+            $this->T('Controller %d · %s · status %d', $this->InstanceID, $this->OverviewText(), $this->GetStatus()),
+            ''
+        ];
+        $log = json_decode($this->ReadAttributeString('ConnLog'), true);
+        foreach (is_array($log) ? $log : [] as $entry) {
+            $lines[] = date('d.m.Y H:i:s', (int) $entry[0]) . '  ' . (string) $entry[1];
+        }
+        return implode("\n", $lines);
+    }
+
     /** Protokoll fürs Formular, neueste Einträge oben. */
     private function ConnLogRows(): array
     {

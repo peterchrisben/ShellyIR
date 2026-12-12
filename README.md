@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 13)
+Aktuelle Version: 1.0 (Build 14)
 
 ## Voraussetzungen
 
@@ -92,6 +92,7 @@ SIR_SendCode(23456 /* Controller */, 235);          // Taste nach ID im Gerät
 | `SIR_SendCode(int $ControllerID, int $CodeID): bool` | Gespeicherte Taste senden (ID im Gerät) |
 | `SIRF_SendKey(int $FernbedienungID, string $Name): bool` | Taste nach Namen senden (unabhängig von „Senden erlauben“) |
 | `SIRF_Refresh(int $FernbedienungID): bool` | Tasten neu aus dem Gerät lesen und Variablen anpassen |
+| `SIR_GetConnectionLog(int $ControllerID): string` | Verbindungsprotokoll als Text |
 | `SIRK_AddRemote(int $KonfiguratorID, string $Name): bool` | Neue, leere Fernbedienung im Gerät anlegen |
 
 Die Funktionen `SIR_Wizard…` und `SIRF_Wizard…` gehören zu den Assistenten und sind nicht für eigene Skripte gedacht.
@@ -102,7 +103,7 @@ Lernst du im Gerät neue Tasten an, benennst sie um oder löschst sie, liest der
 
 ## Fehlersuche
 
-- **Verbindungsprobleme:** Im Controller unten „Verbindungsprotokoll“ aufklappen. Dort steht jeder Schritt beim Verbinden und Anmelden mit Uhrzeit – auch über Modul-Updates hinweg. Für eine Fehlermeldung bitte einen Screenshot davon mitschicken.
+- **Verbindungsprobleme:** Im Controller unten „Verbindungsprotokoll“ aufklappen. Dort steht jeder Schritt beim Verbinden und Anmelden mit Uhrzeit – auch über Modul-Updates hinweg. Zum Weitergeben „Als Text anzeigen“ (Text im Fenster kopieren) oder „Herunterladen“ (Textdatei).
 
 - **Status „Keine Verbindung zum Gerät“:** IP-Adresse prüfen, Gerät erreichbar? Der Client Socket unter dem Controller muss grün sein.
 - **„Gerät ist passwortgeschützt – Passwort fehlt“ / „Passwort falsch“:** Passwort wie in der Weboberfläche des Geräts eintragen (Benutzer ist immer „admin“).

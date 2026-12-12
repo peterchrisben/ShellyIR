@@ -601,6 +601,11 @@ for ($i = 0; $i < 4; $i++) {
     $reject();
 }
 check('Nach 3 Versuchen: „Passwort falsch“', Stub::$objects[$ctl2]['status'] === 202);
+$txt = SIR_GetConnectionLog($ctl2);
+check('Protokoll als Text: Version, Controller, Einträge, älteste oben, ohne Passwort', str_starts_with($txt, 'ShellyIR ') && substr_count($txt, "\n") > 8
+    && !str_contains($txt, 'geheim') && (str_contains($txt, '(Antwort 2)') || str_contains($txt, '(answer 2)')));
+$btn = array_values(array_filter($panel['items'][2]['items'] ?? [], fn ($b) => isset($b['download'])))[0] ?? null;
+check('Knopf „Herunterladen“ liefert Data-URL', $btn !== null && str_ends_with($btn['download'], '.txt') && str_contains($btn['onClick'], 'data:text/plain'));
 IPS_RequestAction($ctl2, 'ClearLog', 0);
 check('Protokoll leeren', Stub::$instances[$ctl2]->__attrs()['ConnLog'] === '[]');
 IPS_SetProperty($ctl2, 'Password', 'falsch');

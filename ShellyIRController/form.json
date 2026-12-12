@@ -148,9 +148,29 @@
           "values": []
         },
         {
-          "type": "Button",
-          "caption": "Clear log",
-          "onClick": "IPS_RequestAction($id, 'ClearLog', 0);"
+          "type": "Label",
+          "caption": "To pass it on: „Show as text“ and copy from the window, or download it as a text file."
+        },
+        {
+          "type": "RowLayout",
+          "items": [
+            {
+              "type": "Button",
+              "caption": "Show as text",
+              "onClick": "echo SIR_GetConnectionLog($id);"
+            },
+            {
+              "type": "Button",
+              "caption": "Download",
+              "download": "ShellyIR-Verbindungsprotokoll.txt",
+              "onClick": "echo 'data:text/plain;charset=utf-8;base64,' . base64_encode(SIR_GetConnectionLog($id));"
+            },
+            {
+              "type": "Button",
+              "caption": "Clear log",
+              "onClick": "IPS_RequestAction($id, 'ClearLog', 0);"
+            }
+          ]
         }
       ]
     }

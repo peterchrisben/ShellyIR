@@ -74,7 +74,11 @@
       "WebSocket open": "WebSocket offen",
       "WebSocket refused: %s": "WebSocket abgelehnt: %s",
       "WebSocket request sent to %s": "WebSocket-Anfrage an %s gesendet",
-      "What the controller did to connect (newest first) – helps with troubleshooting.": "Was der Controller zum Verbinden getan hat (neueste oben) – hilft bei der Fehlersuche."
+      "What the controller did to connect (newest first) – helps with troubleshooting.": "Was der Controller zum Verbinden getan hat (neueste oben) – hilft bei der Fehlersuche.",
+      "Show as text": "Als Text anzeigen",
+      "Download": "Herunterladen",
+      "To pass it on: „Show as text“ and copy from the window, or download it as a text file.": "Zum Weitergeben: „Als Text anzeigen“ und aus dem Fenster kopieren, oder als Textdatei herunterladen.",
+      "Controller %d · %s · status %d": "Controller %d · %s · Status %d"
     }
   }
 }

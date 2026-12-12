@@ -2,6 +2,11 @@
 
 ## Version 1.0
 
+### Build 14 (12.12.2026)
+
+#### Neu
+- Verbindungsprotokoll: Knöpfe „Als Text anzeigen“ (Fenster zum Kopieren) und „Herunterladen“ (Textdatei), dazu `SIR_GetConnectionLog`.
+
 ### Build 13 (12.12.2026)
 
 #### Neu
