@@ -1,0 +1,37 @@
+{
+  "translations": {
+    "de": {
+      "Allow sending (key variables become buttons)": "Senden erlauben (Tasten-Variablen werden zu Knöpfen)",
+      "Every press on the real remote updates the variable of the key (also when the same key comes several times). Use an event „on variable update“ to start your own actions.": "Jeder Druck auf die echte Fernbedienung aktualisiert die Variable der Taste (auch wenn dieselbe Taste mehrmals kommt). Eigene Aktionen startest du mit einem Ereignis „bei Variablenaktualisierung“.",
+      "Keys with variable": "Tasten mit Variable",
+      "Variables are created for checked keys. Unchecked variables are deleted after „Apply changes“ – unless they are archived.": "Für angehakte Tasten wird eine Variable angelegt. Variablen ohne Haken werden nach „Änderungen übernehmen“ gelöscht – außer sie werden archiviert.",
+      "Variable": "Variable",
+      "Key": "Taste",
+      "Function": "Funktion",
+      "Code": "Code",
+      "ID": "ID",
+      "Archive": "Archiv",
+      "Check all": "Alle anhaken",
+      "Uncheck all": "Alle Haken entfernen",
+      "Send test": "Test senden",
+      "Read keys from the device again": "Tasten neu aus dem Gerät lesen",
+      "Remote is no longer stored in the device": "Fernbedienung ist im Gerät nicht mehr gespeichert",
+      "Last key": "Letzte Taste",
+      "Sending is not allowed for this remote": "Senden ist für diese Fernbedienung nicht erlaubt",
+      "Please choose a key first.": "Bitte zuerst eine Taste auswählen.",
+      "„%s“ sent.": "„%s“ gesendet.",
+      "Sending „%s“ failed – see messages.": "Senden von „%s“ fehlgeschlagen – siehe Meldungen.",
+      "Key „%s“ not found on remote %s": "Taste „%s“ gibt es auf der Fernbedienung %s nicht",
+      "No connection to the ShellyIR Controller": "Keine Verbindung zum ShellyIR Controller",
+      "Sending „%s“ failed: %s": "Senden von „%s“ fehlgeschlagen: %s",
+      "Send": "Senden",
+      "pressed": "gedrückt",
+      "archived – is kept": "archiviert – bleibt erhalten",
+      "– choose key –": "– Taste wählen –",
+      "Please create this instance with the ShellyIR Konfigurator.": "Bitte diese Instanz über den ShellyIR Konfigurator anlegen.",
+      "Remote not known yet – is the ShellyIR Controller connected?": "Fernbedienung noch nicht bekannt – ist der ShellyIR Controller verbunden?",
+      "%s · %d keys": "%s · %d Tasten",
+      "no longer stored in the device": "im Gerät nicht mehr gespeichert"
+    }
+  }
+}

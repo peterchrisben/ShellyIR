@@ -1,0 +1,52 @@
+{
+  "elements": [
+    { "type": "Label", "name": "Overview", "caption": "" },
+    { "type": "CheckBox", "name": "AllowSend", "caption": "Allow sending (key variables become buttons)" },
+    { "type": "Label", "caption": "Every press on the real remote updates the variable of the key (also when the same key comes several times). Use an event „on variable update“ to start your own actions." },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Keys with variable",
+      "items": [
+        {
+          "type": "List",
+          "name": "KeySelection",
+          "caption": "Variables are created for checked keys. Unchecked variables are deleted after „Apply changes“ – unless they are archived.",
+          "rowCount": 12,
+          "add": false,
+          "delete": false,
+          "loadValuesFromConfiguration": false,
+          "columns": [
+            { "caption": "Variable", "name": "Show", "width": "90px", "edit": { "type": "CheckBox" } },
+            { "caption": "Key", "name": "Name", "width": "auto" },
+            { "caption": "Function", "name": "Function", "width": "140px" },
+            { "caption": "Code", "name": "Protocol", "width": "150px" },
+            { "caption": "ID", "name": "Code", "width": "60px", "save": true },
+            { "caption": "Archive", "name": "Archive", "width": "170px" }
+          ],
+          "values": []
+        },
+        {
+          "type": "RowLayout",
+          "items": [
+            { "type": "Button", "caption": "Check all", "onClick": "IPS_RequestAction($id, 'SelectAll', true);" },
+            { "type": "Button", "caption": "Uncheck all", "onClick": "IPS_RequestAction($id, 'SelectAll', false);" }
+          ]
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "type": "RowLayout",
+      "items": [
+        { "type": "Select", "name": "TestKey", "caption": "Key", "width": "260px", "options": [] },
+        { "type": "Button", "caption": "Send test", "onClick": "IPS_RequestAction($id, 'TestSend', $TestKey);" }
+      ]
+    },
+    { "type": "Label", "name": "TestResult", "caption": "" },
+    { "type": "Button", "caption": "Read keys from the device again", "onClick": "SIRF_Refresh($id);" }
+  ],
+  "status": [
+    { "code": 201, "icon": "error", "caption": "Remote is no longer stored in the device" }
+  ]
+}

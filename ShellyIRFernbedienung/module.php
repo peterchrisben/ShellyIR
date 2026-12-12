@@ -1,0 +1,405 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../libs/ShellyIRCommon.php';
+
+/*
+ * ShellyIR Fernbedienung – eine im Shelly IR Controller gespeicherte Fernbedienung mit ihren Tasten
+ * Autor: Peter Chrisben · Lizenz: CC BY-NC-SA 4.0
+ *
+ * Jede ausgewählte Taste bekommt eine Variable. Bei jedem Druck auf die echte Fernbedienung wird sie
+ * aktualisiert (auch wenn dieselbe Taste mehrmals hintereinander kommt) – daran hängen Ereignisse in Symcon.
+ * Mit „Senden erlauben“ wird jede Tasten-Variable zum Knopf, der den Code über den Controller sendet.
+ */
+class ShellyIRFernbedienung extends IPSModule
+{
+    private const STATUS_NOT_IN_DEVICE = 201;
+    private const KEY_PREFIX = 'Key';
+    private const POSITION_FIRST_KEY = 10;
+
+    public function Create()
+    {
+        parent::Create();
+
+        $this->RegisterPropertyInteger('RemoteID', 0);
+        $this->RegisterPropertyBoolean('AllowSend', false);
+        // Auswahl der Tasten-Variablen: [{Show, Code}] – Tasten ohne Eintrag werden angelegt
+        $this->RegisterPropertyString('KeySelection', '[]');
+
+        // Zuletzt bekannte Fernbedienung und Tasten (auch ohne Verbindung zum Controller verfügbar)
+        $this->RegisterAttributeString('Remote', '{}');
+
+        $this->ConnectParent(ShellyIRGuid::CONTROLLER);
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+
+        $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+
+        $remoteID = $this->ReadPropertyInteger('RemoteID');
+        $this->SetReceiveDataFilter('.*"Device":' . $remoteID . '[,}].*');
+
+        $this->RegisterVariableString('LastKey', $this->Translate('Last key'), '', 1);
+
+        if ($remoteID === 0) {
+            $this->SetStatus(IS_INACTIVE);
+            return;
+        }
+        $this->LoadRemote();
+        $this->UpdateVariables();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        if ($Message === IPS_KERNELSTARTED) {
+            $this->ApplyChanges();
+        }
+    }
+
+    public function ReceiveData($JSONString)
+    {
+        $data = json_decode($JSONString, true);
+        if ((int) ($data['Device'] ?? -1) !== $this->ReadPropertyInteger('RemoteID')) {
+            return '';
+        }
+        switch ($data['Event'] ?? '') {
+            case 'receive':
+                $this->KeyPressed((int) $data['Code']);
+                break;
+            case 'inventory':
+                // Fernbedienung im Gerät geändert (Taste angelernt, umbenannt, gelöscht)
+                $this->LoadRemote();
+                $this->UpdateVariables();
+                break;
+        }
+        return '';
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        if (str_starts_with($Ident, self::KEY_PREFIX)) {
+            if (!$this->ReadPropertyBoolean('AllowSend')) {
+                throw new Exception($this->Translate('Sending is not allowed for this remote'));
+            }
+            $this->Emit((int) substr($Ident, strlen(self::KEY_PREFIX)), true);
+            return;
+        }
+        switch ($Ident) {
+            case 'TestSend':
+                $code = (int) $Value;
+                if ($code <= 0) {
+                    $this->UpdateFormField('TestResult', 'caption', $this->Translate('Please choose a key first.'));
+                    return;
+                }
+                $ok = $this->Emit($code, false);
+                $this->UpdateFormField('TestResult', 'caption', $ok
+                    ? $this->T('„%s“ sent.', $this->KeyName($code))
+                    : $this->T('Sending „%s“ failed – see messages.', $this->KeyName($code)));
+                return;
+            case 'SelectAll':
+                $this->UpdateFormField('KeySelection', 'values', json_encode($this->SelectionRows((bool) $Value)));
+                return;
+        }
+        throw new Exception('Invalid ident: ' . $Ident);
+    }
+
+    public function GetConfigurationForm()
+    {
+        $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
+        $remote = $this->Remote();
+        $fill = [
+            'Overview'     => ['caption' => $this->OverviewText($remote)],
+            'KeySelection' => ['values' => $this->SelectionRows(null)],
+            'TestKey'      => ['options' => $this->KeyOptions($remote)]
+        ];
+        $form['elements'] = self::FillForm($form['elements'], $fill);
+        $form['actions'] = self::FillForm($form['actions'], $fill);
+        return json_encode(ShellyIRVersion::Append($form));
+    }
+
+    /** Felder per Name füllen – auch in ExpansionPanel und RowLayout. */
+    private static function FillForm(array $items, array $fill): array
+    {
+        foreach ($items as &$item) {
+            if (isset($item['name'], $fill[$item['name']])) {
+                $item = array_merge($item, $fill[$item['name']]);
+            }
+            if (isset($item['items']) && is_array($item['items'])) {
+                $item['items'] = self::FillForm($item['items'], $fill);
+            }
+        }
+        unset($item);
+        return $items;
+    }
+
+    // ------------------------------------------------------------ öffentlich
+
+    /** Taste senden – Name wie im Gerät (z. B. „Power“), Groß-/Kleinschreibung egal. Unabhängig von „Senden erlauben“. */
+    public function SendKey(string $Name): bool
+    {
+        foreach ($this->Remote()['keys'] ?? [] as $code => $key) {
+            if (strcasecmp((string) $key['name'], trim($Name)) === 0) {
+                return $this->Emit((int) $code, false);
+            }
+        }
+        $this->LogMessage($this->T('Key „%s“ not found on remote %s', $Name, $this->RemoteName()), KL_WARNING);
+        return false;
+    }
+
+    /** Fernbedienung und Tasten neu vom Controller holen und die Variablen anpassen. */
+    public function Refresh(): bool
+    {
+        $ok = $this->LoadRemote(true);
+        $this->UpdateVariables();
+        return $ok;
+    }
+
+    // ------------------------------------------------------------- Empfang
+
+    private function KeyPressed(int $code): void
+    {
+        $name = $this->KeyName($code);
+        $this->SendDebug('Taste', $name . ' (' . $code . ')', 0);
+        $ident = self::KEY_PREFIX . $code;
+        if (@$this->GetIDForIdent($ident)) {
+            $this->SetValue($ident, 1);   // jeder Druck aktualisiert – auch dieselbe Taste mehrmals hintereinander
+        }
+        $this->SetValue('LastKey', $name);
+    }
+
+    // ------------------------------------------------------------- Senden
+
+    private function Emit(int $code, bool $throw): bool
+    {
+        if (!$this->HasActiveParent()) {
+            $message = $this->Translate('No connection to the ShellyIR Controller');
+        } else {
+            $answer = json_decode((string) $this->SendDataToParent(json_encode([
+                'DataID'   => ShellyIRGuid::TO_CONTROLLER,
+                'Function' => 'Emit',
+                'Code'     => $code
+            ])), true);
+            if (($answer['OK'] ?? false) === true) {
+                $this->SendDebug('Gesendet', $this->KeyName($code) . ' (' . $code . ')', 0);
+                return true;
+            }
+            $message = (string) ($answer['Message'] ?? '');
+        }
+        $text = $this->T('Sending „%s“ failed: %s', $this->KeyName($code), $message);
+        $this->LogMessage($text, KL_WARNING);
+        if ($throw) {
+            throw new Exception($text);
+        }
+        return false;
+    }
+
+    // ----------------------------------------- Fernbedienung und Variablen
+
+    /** Fernbedienung und Tasten vom Controller holen; ohne Verbindung bleibt der zuletzt bekannte Stand. */
+    private function LoadRemote(bool $reload = false): bool
+    {
+        if (!$this->HasActiveParent()) {
+            $this->SetStatusIfChanged($this->Remote() === [] ? IS_INACTIVE : IS_ACTIVE);
+            return false;
+        }
+        $answer = json_decode((string) $this->SendDataToParent(json_encode([
+            'DataID'   => ShellyIRGuid::TO_CONTROLLER,
+            'Function' => $reload ? 'Reload' : 'GetInventory'
+        ])), true);
+        $inventory = $answer['Inventory'] ?? null;
+        if (!is_array($inventory) || !isset($inventory['devices'])) {
+            return false;
+        }
+        $id = (string) $this->ReadPropertyInteger('RemoteID');
+        $device = $inventory['devices'][$id] ?? null;
+        if ($device === null) {
+            // Fernbedienung gibt es im Gerät nicht (mehr) – Variablen bleiben, bis sie von Hand gelöscht werden
+            $this->SetStatusIfChanged(self::STATUS_NOT_IN_DEVICE);
+            return false;
+        }
+        $keys = [];
+        foreach ($inventory['codes'] ?? [] as $code => $c) {
+            if ((string) $c['device'] === $id) {
+                $keys[(string) $code] = ['name' => $c['name'], 'function' => $c['function'], 'protocol' => $c['protocol']];
+            }
+        }
+        $remote = $device + ['keys' => $keys];
+        if (json_encode($remote) !== $this->ReadAttributeString('Remote')) {
+            $this->WriteAttributeString('Remote', (string) json_encode($remote));
+        }
+        $this->SetStatusIfChanged(IS_ACTIVE);
+        return true;
+    }
+
+    /**
+     * Tasten-Variablen anlegen, anpassen und entfernen. Entfernt wird eine Variable, wenn ihr Haken fehlt oder die
+     * Taste im Gerät gelöscht wurde – außer sie wird archiviert: dann bleibt sie mit ID und Verlauf erhalten.
+     */
+    private function UpdateVariables(): void
+    {
+        if ($this->Remote() === []) {
+            return;
+        }
+        $show = $this->ShownIdents();
+        $allowSend = $this->ReadPropertyBoolean('AllowSend');
+        $position = self::POSITION_FIRST_KEY;
+        $wanted = [];
+        foreach ($this->Remote()['keys'] ?? [] as $code => $key) {
+            $ident = self::KEY_PREFIX . $code;
+            $position++;
+            if (!($show[$ident] ?? true)) {
+                continue;
+            }
+            $wanted[$ident] = true;
+            $this->MaintainVariable($ident, (string) $key['name'], VARIABLETYPE_INTEGER, $this->KeyPresentation($allowSend), $position, true);
+            $this->MaintainAction($ident, $allowSend);
+        }
+        foreach (IPS_GetChildrenIDs($this->InstanceID) as $child) {
+            $ident = (string) IPS_GetObject($child)['ObjectIdent'];
+            if (!str_starts_with($ident, self::KEY_PREFIX) || isset($wanted[$ident]) || !IPS_VariableExists($child)) {
+                continue;
+            }
+            if ($this->IsArchived($child)) {
+                $this->SendDebug('Variablen', $ident . ' wird archiviert – bleibt erhalten', 0);
+                continue;
+            }
+            $this->UnregisterVariable($ident);
+        }
+    }
+
+    /** Taste als Knopf (Senden erlaubt) oder als reine Anzeige „gedrückt“. */
+    private function KeyPresentation(bool $allowSend): array
+    {
+        if ($allowSend) {
+            return [
+                'PRESENTATION' => VARIABLE_PRESENTATION_ENUMERATION,
+                'OPTIONS'      => json_encode([
+                    ['Value' => 1, 'Caption' => $this->Translate('Send'), 'IconActive' => false, 'IconValue' => '', 'Color' => -1]
+                ])
+            ];
+        }
+        $intervals = [];
+        foreach ([0 => '–', 1 => $this->Translate('pressed')] as $value => $text) {
+            $intervals[] = [
+                'IntervalMinValue' => $value, 'IntervalMaxValue' => $value,
+                'ConstantActive'   => true, 'ConstantValue' => $text,
+                'ConversionFactor' => 1,
+                'PrefixActive'     => false, 'PrefixValue' => '', 'SuffixActive' => false, 'SuffixValue' => '',
+                'DigitsActive'     => false, 'DigitsValue' => 0,
+                'IconActive'       => false, 'IconValue' => '',
+                'ColorActive'      => false, 'ColorValue' => -1
+            ];
+        }
+        return [
+            'PRESENTATION'     => VARIABLE_PRESENTATION_VALUE_PRESENTATION,
+            'INTERVALS_ACTIVE' => true,
+            'INTERVALS'        => json_encode($intervals)
+        ];
+    }
+
+    private function IsArchived(int $variableID): bool
+    {
+        foreach (IPS_GetInstanceListByModuleID(ShellyIRGuid::ARCHIVE) as $archive) {
+            if (@AC_GetLoggingStatus($archive, $variableID)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Gespeicherte Auswahl: Ident => angehakt */
+    private function ShownIdents(): array
+    {
+        $show = [];
+        $rows = json_decode($this->ReadPropertyString('KeySelection'), true);
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (isset($row['Code'])) {
+                $show[self::KEY_PREFIX . (int) $row['Code']] = (bool) ($row['Show'] ?? true);
+            }
+        }
+        return $show;
+    }
+
+    /**
+     * Zeilen der Tasten-Auswahl: aus den Tasten der Fernbedienung, darüber die gespeicherte Auswahl (per Tasten-ID).
+     * $all = true/false setzt alle Haken (Knöpfe „Alle“/„Keine“), null nimmt die gespeicherte Auswahl.
+     */
+    private function SelectionRows(?bool $all): array
+    {
+        $show = $this->ShownIdents();
+        $rows = [];
+        foreach ($this->Remote()['keys'] ?? [] as $code => $key) {
+            $ident = self::KEY_PREFIX . $code;
+            $variable = @$this->GetIDForIdent($ident);
+            $rows[] = [
+                'Show'     => $all ?? ($show[$ident] ?? true),
+                'Name'     => (string) $key['name'],
+                'Function' => (string) $key['function'],
+                'Protocol' => (string) $key['protocol'],
+                'Code'     => (int) $code,
+                'Archive'  => $variable && $this->IsArchived($variable) ? $this->Translate('archived – is kept') : ''
+            ];
+        }
+        return $rows;
+    }
+
+    private function KeyOptions(array $remote): array
+    {
+        $options = [['caption' => $this->Translate('– choose key –'), 'value' => 0]];
+        foreach ($remote['keys'] ?? [] as $code => $key) {
+            $options[] = ['caption' => (string) $key['name'], 'value' => (int) $code];
+        }
+        return $options;
+    }
+
+    private function OverviewText(array $remote): string
+    {
+        if ($this->ReadPropertyInteger('RemoteID') === 0) {
+            return $this->Translate('Please create this instance with the ShellyIR Konfigurator.');
+        }
+        if ($remote === []) {
+            return $this->Translate('Remote not known yet – is the ShellyIR Controller connected?');
+        }
+        $text = $this->T('%s · %d keys', (string) $remote['name'], count($remote['keys'] ?? []));
+        if ($this->GetStatus() === self::STATUS_NOT_IN_DEVICE) {
+            $text .= ' · ' . $this->Translate('no longer stored in the device');
+        }
+        return $text;
+    }
+
+    private function Remote(): array
+    {
+        $remote = json_decode($this->ReadAttributeString('Remote'), true);
+        return is_array($remote) ? $remote : [];
+    }
+
+    private function RemoteName(): string
+    {
+        return (string) ($this->Remote()['name'] ?? $this->ReadPropertyInteger('RemoteID'));
+    }
+
+    private function KeyName(int $code): string
+    {
+        return (string) ($this->Remote()['keys'][(string) $code]['name'] ?? $code);
+    }
+
+    /** Text in der Sprache von Symcon (Übersetzungen in locale.json), Platzhalter wie bei sprintf. */
+    private function T(string $text, ...$args): string
+    {
+        $text = $this->Translate($text);
+        return count($args) > 0 ? vsprintf($text, $args) : $text;
+    }
+
+    private function SetStatusIfChanged(int $status): void
+    {
+        if ($this->GetStatus() !== $status) {
+            $this->SetStatus($status);
+        }
+    }
+}

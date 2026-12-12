@@ -1,0 +1,33 @@
+{
+  "translations": {
+    "de": {
+      "Connection to the Shelly IR Controller Gen4 in your network. Symcon receives every key press of the learned remotes immediately (WebSocket) and can send stored keys.": "Verbindung zum Shelly IR Controller Gen4 im Heimnetz. Symcon bekommt jeden Tastendruck der angelernten Fernbedienungen sofort mit (WebSocket) und kann gespeicherte Tasten senden.",
+      "IP address or host name": "IP-Adresse oder Hostname",
+      "Password (if set on the device)": "Passwort (falls im Gerät gesetzt)",
+      "Remotes and keys are learned or imported in the web interface of the device. Afterwards create them with the ShellyIR Konfigurator.": "Fernbedienungen und Tasten werden in der Weboberfläche des Geräts angelernt oder importiert. Danach legst du sie mit dem ShellyIR Konfigurator in Symcon an.",
+      "Read remotes again": "Fernbedienungen neu lesen",
+      "No connection to the device": "Keine Verbindung zum Gerät",
+      "Device is password protected – password missing": "Gerät ist passwortgeschützt – Passwort fehlt",
+      "Password wrong": "Passwort falsch",
+      "Connecting …": "Verbindung wird aufgebaut …",
+      "Reading remotes …": "Fernbedienungen werden gelesen …",
+      "Reading failed – see debug output.": "Lesen fehlgeschlagen – Details im Debug.",
+      "Sending key %d failed: %s": "Senden der Taste %d fehlgeschlagen: %s",
+      "Device refused the WebSocket connection (%s)": "Gerät lehnt die WebSocket-Verbindung ab (%s)",
+      "Device closed the WebSocket connection": "Gerät hat die WebSocket-Verbindung geschlossen",
+      "Device did not answer the WebSocket request": "Gerät antwortet nicht auf den WebSocket-Aufbau",
+      "Device rejected the password": "Gerät lehnt das Passwort ab",
+      "Device is password protected – please enter the password": "Gerät ist passwortgeschützt – bitte das Passwort eintragen",
+      "Connected to %s again": "Wieder verbunden mit %s",
+      "No answer from the device for %d seconds": "Seit %d Sekunden keine Antwort vom Gerät",
+      "Connection to %s lost: %s": "Verbindung zu %s unterbrochen: %s",
+      "device not reachable": "Gerät nicht erreichbar",
+      "password missing": "Passwort fehlt",
+      "password wrong": "Passwort falsch",
+      "no address entered": "keine Adresse eingetragen",
+      "Enter the address of the Shelly IR Controller and apply.": "Adresse des Shelly IR Controllers eintragen und übernehmen.",
+      "Firmware %s": "Firmware %s",
+      "%d remotes, %d keys": "%d Fernbedienungen, %d Tasten"
+    }
+  }
+}

@@ -1,0 +1,77 @@
+# ShellyIR
+
+Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, ohne Cloud.
+
+- Jeder Tastendruck einer im Gerät gespeicherten Fernbedienung kommt sofort in Symcon an. So wird z. B. eine alte, ungenutzte Fernbedienung zur Szenen-Fernbedienung für das ganze Haus.
+- Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
+- Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
+
+Aktuelle Version: 1.0 (Build 1)
+
+## Voraussetzungen
+
+- Symcon 8.0 oder neuer
+- Shelly IR Controller Gen4 im selben Netz, Firmware 2.2.2-ir oder neuer (getestet mit 2.2.2-ir)
+
+## Aufbau
+
+| Instanz | Aufgabe |
+|---|---|
+| **ShellyIR Controller** | Verbindung zum Gerät (WebSocket über einen Client Socket). Empfängt die Tastendrücke, liest die Liste der Fernbedienungen und sendet Tasten. |
+| **ShellyIR Konfigurator** | Zeigt alle im Gerät gespeicherten Fernbedienungen und legt sie per Klick als Instanz an. |
+| **ShellyIR Fernbedienung** | Eine Fernbedienung mit einer Variable je Taste und der Variable „Letzte Taste“. |
+
+## Einrichtung
+
+1. **Fernbedienungen im Gerät anlegen.** Das passiert in der Weboberfläche des Shelly (http://<IP-Adresse>) unter „Remotes“: anlernen („Learn from the remote“), von der Fernbedienung erkennen lassen („Copy your remote“), Datei importieren oder Code eintippen.
+2. **ShellyIR Controller anlegen** (Instanz hinzufügen → „ShellyIR Controller“). Symcon legt dazu einen Client Socket an. IP-Adresse des Geräts eintragen, bei Passwortschutz das Passwort, übernehmen. Der Status wird grün, sobald die Verbindung steht. Oben im Formular stehen dann Gerät, Firmware und die Anzahl der Fernbedienungen und Tasten.
+3. **ShellyIR Konfigurator anlegen** und mit dem Controller verbinden. Er listet die Fernbedienungen – „Erstellen“ legt die gewählte als Instanz an.
+4. In der **Fernbedienung** festlegen, für welche Tasten eine Variable angelegt wird (Standard: alle).
+
+## Tastendrücke auswerten
+
+Jeder Druck auf die echte Fernbedienung **aktualisiert** die Variable der Taste – auch wenn dieselbe Taste mehrmals hintereinander kommt. Eigene Aktionen hängst du deshalb an ein Ereignis **„bei Variablenaktualisierung“** (nicht „bei Änderung“). Die Variable „Letzte Taste“ enthält den Namen der zuletzt gedrückten Taste – praktisch für ein einziges Skript, das alle Tasten auswertet.
+
+Gut zu wissen (Verhalten des Geräts, Firmware 2.2.2-ir):
+
+- Pro Druck kommt genau eine Meldung, auch wenn die Taste gehalten wird.
+- Fernbedienungen, die beim Halten nur kurze Wiederholsignale senden (z. B. LG), meldet das Gerät erst beim **Loslassen**; andere schon beim Drücken. Bei einem normalen kurzen Druck merkt man davon nichts.
+- Schnell hintereinander gedrückte Tasten (ab ca. 0,4 s Abstand) kommen einzeln an.
+- Tasten, die nicht im Gerät gespeichert sind, erkennt das Gerät nicht. Viele moderne Fernbedienungen (z. B. von Streaming-Sticks) senden die meisten Tasten per Bluetooth – die sieht der IR Controller nicht.
+
+## Tasten senden
+
+- In der Fernbedienung **„Senden erlauben“** anhaken: Jede Tasten-Variable wird zum Knopf „Senden“ (auch in der Visualisierung). Ohne Haken zeigen die Variablen nur „gedrückt“.
+- Unten im Formular der Fernbedienung lässt sich jede Taste testweise senden.
+- Aus Skripten:
+
+```php
+SIRF_SendKey(12345 /* Fernbedienung */, 'Power');   // Taste nach Namen
+SIR_SendCode(23456 /* Controller */, 235);          // Taste nach ID im Gerät
+```
+
+## Öffentliche Funktionen
+
+| Funktion | Beschreibung |
+|---|---|
+| `SIR_ReloadRemotes(int $ControllerID): bool` | Fernbedienungen und Tasten neu aus dem Gerät lesen |
+| `SIR_SendCode(int $ControllerID, int $CodeID): bool` | Gespeicherte Taste senden (ID im Gerät) |
+| `SIRF_SendKey(int $FernbedienungID, string $Name): bool` | Taste nach Namen senden (unabhängig von „Senden erlauben“) |
+| `SIRF_Refresh(int $FernbedienungID): bool` | Tasten neu aus dem Gerät lesen und Variablen anpassen |
+
+## Änderungen im Gerät
+
+Lernst du im Gerät neue Tasten an, benennst sie um oder löschst sie, liest der Controller die Liste nach wenigen Sekunden neu. Die Fernbedienung legt dann Variablen für neue Tasten an und entfernt die von gelöschten – **archivierte Variablen bleiben erhalten** (erst die Archivierung abschalten, dann lassen sie sich entfernen). Eine im Gerät gelöschte Fernbedienung behält ihre Variablen; ihr Status zeigt „Fernbedienung ist im Gerät nicht mehr gespeichert“.
+
+## Fehlersuche
+
+- **Status „Keine Verbindung zum Gerät“:** IP-Adresse prüfen, Gerät erreichbar? Der Client Socket unter dem Controller muss grün sein.
+- **„Gerät ist passwortgeschützt – Passwort fehlt“ / „Passwort falsch“:** Passwort wie in der Weboberfläche des Geräts eintragen (Benutzer ist immer „admin“).
+- **Taste kommt nicht an:** Debug-Fenster des Controllers öffnen und drücken. „Rohsignal“ ohne „Taste“ heißt: Das Gerät empfängt das Signal, kennt die Taste aber nicht – in der Weboberfläche anlernen.
+- Die unterste Zeile jedes Formulars zeigt die installierte Version.
+
+## Lizenz und Hinweise
+
+CC BY-NC-SA 4.0 – siehe [LICENSE](LICENSE).
+
+Shelly ist eine Marke ihres jeweiligen Inhabers. ShellyIR ist ein privates Projekt und steht in keiner Verbindung zum Hersteller.

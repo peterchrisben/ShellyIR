@@ -1,0 +1,12 @@
+{
+  "id": "{38EEF147-24BA-4167-A36D-4FB1F7039AEE}",
+  "name": "ShellyIR Konfigurator",
+  "type": 4,
+  "vendor": "Shelly",
+  "aliases": ["ShellyIR Konfigurator"],
+  "parentRequirements": ["{17ED47BE-2814-4A30-907B-E53E1FAB1C77}"],
+  "childRequirements": [],
+  "implemented": ["{91DFE388-4C9E-42E1-8FC0-B2CE233F1321}"],
+  "prefix": "SIRK",
+  "url": "https://github.com/peterchrisben/ShellyIR"
+}

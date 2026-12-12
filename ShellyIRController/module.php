@@ -1,0 +1,821 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../libs/ShellyIRCommon.php';
+
+/*
+ * ShellyIR Controller – Verbindung zu einem Shelly IR Controller Gen4
+ * Autor: Peter Chrisben · Lizenz: CC BY-NC-SA 4.0
+ *
+ * Empfang: WebSocket (ws://<Gerät>/rpc) über einen Client Socket. Das Gerät meldet jeden erkannten
+ * Tastendruck als NotifyEvent („ircode:<id>“, Ereignis „receive“), der Controller verteilt ihn an die
+ * Fernbedienungs-Instanzen.
+ * Abfragen und Senden: HTTP-RPC (/rpc), bei Passwortschutz mit Digest-Anmeldung (SHA-256, Benutzer „admin“).
+ */
+class ShellyIRController extends IPSModule
+{
+    private const STATUS_NO_CONNECTION = 200;
+    private const STATUS_PASSWORD_MISSING = 201;
+    private const STATUS_PASSWORD_WRONG = 202;
+    private const STATUS_CONNECTING = 203;
+
+    private const ALIVE_SECONDS = 60;       // so oft fragt der Controller nach, ob das Gerät noch antwortet
+    private const STALE_SECONDS = 150;      // ohne Lebenszeichen gilt die Verbindung danach als gestört
+    private const HANDSHAKE_SECONDS = 15;   // so lange wird auf die Antwort zum Verbindungsaufbau gewartet
+    private const PAGES_MAX = 100;          // Schutz beim seitenweisen Lesen der Fernbedienungen (je Seite nur wenige Einträge)
+    private const RX_LIMIT = 262144;        // unvollständige Empfangsdaten darüber gelten als „aus dem Takt“
+
+    public function Create()
+    {
+        parent::Create();
+
+        $this->RegisterPropertyString('Host', '');
+        $this->RegisterPropertyString('Password', '');
+
+        // Fernbedienungen und Tasten aus dem Gerät (ohne Pulszeiten) und Angaben zum Gerät
+        $this->RegisterAttributeString('Inventory', '{}');
+        $this->RegisterAttributeString('DeviceInfo', '{}');
+
+        $this->RegisterTimer('Connect', 0, 'IPS_RequestAction($_IPS["TARGET"], "Connect", "");');
+        $this->RegisterTimer('KeepAlive', 0, 'IPS_RequestAction($_IPS["TARGET"], "KeepAlive", "");');
+        $this->RegisterTimer('Reload', 0, 'IPS_RequestAction($_IPS["TARGET"], "Reload", "");');
+
+        $this->RequireParent(ShellyIRGuid::CLIENT_SOCKET);
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+
+        $this->RegisterMessage(0, IPS_KERNELSTARTED);
+        $this->RegisterMessage($this->InstanceID, FM_CONNECT);
+        $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
+
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+
+        $this->RegisterParent();
+        $this->ResetConnection();
+
+        if ($this->Host() === '') {
+            $this->SetStatusIfChanged(IS_INACTIVE);
+            return;
+        }
+        $this->ConnectSoon();
+    }
+
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    {
+        switch ($Message) {
+            case IPS_KERNELSTARTED:
+                $this->ApplyChanges();
+                break;
+            case FM_CONNECT:
+            case FM_DISCONNECT:
+                $this->RegisterParent();
+                $this->ResetConnection();
+                $this->ConnectSoon();
+                break;
+            case IM_CHANGESTATUS:
+                if ($SenderID !== (int) @$this->GetBuffer('ParentID')) {
+                    break;
+                }
+                $this->SendDebug('Client Socket', 'Status ' . (int) $Data[0], 0);
+                $this->ResetConnection();
+                $this->ConnectSoon();
+                break;
+        }
+    }
+
+    /** Einstellungen für den Client Socket: Gerät, Port 80, offen sobald eine Adresse eingetragen ist. */
+    public function GetConfigurationForParent(): string
+    {
+        $host = $this->Host();
+        return json_encode(['Host' => $host, 'Port' => 80, 'Open' => $host !== '']);
+    }
+
+    public function GetConfigurationForm()
+    {
+        $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
+        $form['actions'][0]['caption'] = $this->OverviewText();
+        return json_encode(ShellyIRVersion::Append($form));
+    }
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'Connect':
+                $this->StartHandshake();
+                break;
+            case 'KeepAlive':
+                $this->KeepAlive();
+                break;
+            case 'Reload':
+                $this->SetTimerInterval('Reload', 0);
+                $this->LoadInventory();
+                break;
+            case 'ReloadButton':
+                $this->UpdateFormField('Result', 'caption', $this->Translate('Reading remotes …'));
+                $ok = $this->LoadInventory();
+                $this->UpdateFormField('Result', 'caption', $ok ? $this->InventoryText() : $this->Translate('Reading failed – see debug output.'));
+                $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
+                break;
+            default:
+                throw new Exception('Invalid ident: ' . $Ident);
+        }
+    }
+
+    // ------------------------------------------------------------ öffentlich
+
+    /** Fernbedienungen und Tasten neu aus dem Gerät lesen. */
+    public function ReloadRemotes(): bool
+    {
+        return $this->LoadInventory();
+    }
+
+    /** Gespeicherte Taste senden (ID der Taste im Gerät, z. B. 235). */
+    public function SendCode(int $CodeID): bool
+    {
+        $res = $this->Rpc('IRCode.Emit', ['id' => $CodeID]);
+        if (!$res['ok']) {
+            $this->LogMessage($this->T('Sending key %d failed: %s', $CodeID, $this->ErrorText($res)), KL_WARNING);
+        }
+        return $res['ok'];
+    }
+
+    // ---------------------------------------------- Datenfluss zu den Kindern
+
+    /** Anfragen von Konfigurator und Fernbedienungen. */
+    public function ForwardData($JSONString)
+    {
+        $data = json_decode($JSONString, true);
+        switch ($data['Function'] ?? '') {
+            case 'GetInventory':
+                $inventory = $this->Inventory();
+                if (count($inventory['devices'] ?? []) === 0 && $this->Host() !== '') {
+                    $this->LoadInventory();
+                    $inventory = $this->Inventory();
+                }
+                return json_encode(['Inventory' => $inventory, 'Online' => $this->GetStatus() === IS_ACTIVE]);
+            case 'Reload':
+                $ok = $this->LoadInventory();
+                return json_encode(['OK' => $ok, 'Inventory' => $this->Inventory()]);
+            case 'Emit':
+                $res = $this->Rpc('IRCode.Emit', ['id' => (int) $data['Code']]);
+                return json_encode(['OK' => $res['ok'], 'Message' => $res['ok'] ? '' : $this->ErrorText($res)]);
+        }
+        return json_encode(['OK' => false, 'Message' => 'Unknown function']);
+    }
+
+    // ----------------------------------------------------- WebSocket-Empfang
+
+    public function ReceiveData($JSONString)
+    {
+        // Beim Modul-Update wird die Instanz gerade neu geladen – Daten aus dieser Phase verwerfen.
+        if (@$this->GetBuffer('WSState') === false) {
+            return '';
+        }
+        $data = json_decode($JSONString, true);
+        $bytes = self::FromIO((string) ($data['Buffer'] ?? ''));
+
+        $key = 'SIR_RX_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($key, 5000)) {
+            $this->SendDebug('Empfang', 'Semaphore belegt – Daten verworfen', 0);
+            return '';
+        }
+        try {
+            $state = $this->GetBuffer('WSState');
+            if ($state === 'handshake') {
+                $http = $this->GetBuffer('HTTP') . $bytes;
+                $end = strpos($http, "\r\n\r\n");
+                if ($end === false) {
+                    $this->SetBuffer('HTTP', $http);
+                    return '';
+                }
+                $head = substr($http, 0, $end);
+                $bytes = (string) substr($http, $end + 4);
+                $this->SetBuffer('HTTP', '');
+                $this->SendDebug('Verbindungsaufbau', $head, 0);
+                if (!preg_match('#^HTTP/1\.[01] 101#', $head)) {
+                    $this->SetBuffer('WSState', '');
+                    $this->ConnectionLost($this->T('Device refused the WebSocket connection (%s)', (string) strtok($head, "\r\n")));
+                    return '';
+                }
+                $this->SetBuffer('WSState', 'open');
+                $this->SetBuffer('LastRX', (string) time());
+                $this->SetTimerInterval('Connect', 0);
+                $this->SetTimerInterval('KeepAlive', self::ALIVE_SECONDS * 1000);
+                $this->SendHello(false);
+                $state = 'open';
+            }
+            if ($state !== 'open' || $bytes === '') {
+                return '';
+            }
+
+            [$frames, $rest] = ShellyIRWebSocket::Decode(base64_decode($this->GetBuffer('RX')) . $bytes);
+            if (strlen($rest) > self::RX_LIMIT) {
+                $this->SetBuffer('RX', '');
+                $this->SendDebug('Empfang', 'Aus dem Takt (' . strlen($rest) . ' Bytes unvollständig) – Verbindung wird neu aufgebaut', 0);
+                $this->CloseWebSocket();
+                return '';
+            }
+            $this->SetBuffer('RX', base64_encode($rest));
+            foreach ($frames as $frame) {
+                $this->HandleFrame($frame);
+            }
+        } finally {
+            IPS_SemaphoreLeave($key);
+        }
+        return '';
+    }
+
+    private function HandleFrame(array $frame): void
+    {
+        $this->SetBuffer('LastRX', (string) time());
+        $opcode = $frame['opcode'];
+
+        // Lange Nachrichten (z. B. Rohsignal beim Gedrückthalten) können in Stücken kommen
+        if ($opcode === ShellyIRWebSocket::OP_CONT) {
+            $payload = base64_decode($this->GetBuffer('Frag')) . $frame['payload'];
+            if (!$frame['fin']) {
+                $this->SetBuffer('Frag', base64_encode($payload));
+                return;
+            }
+            $opcode = (int) $this->GetBuffer('FragOp');
+            $frame['payload'] = $payload;
+            $this->SetBuffer('Frag', '');
+        } elseif (!$frame['fin'] && $opcode < 0x8) {
+            $this->SetBuffer('FragOp', (string) $opcode);
+            $this->SetBuffer('Frag', base64_encode($frame['payload']));
+            return;
+        }
+
+        switch ($opcode) {
+            case ShellyIRWebSocket::OP_PING:
+                $this->SendRaw(ShellyIRWebSocket::Encode($frame['payload'], ShellyIRWebSocket::OP_PONG));
+                return;
+            case ShellyIRWebSocket::OP_PONG:
+                return;
+            case ShellyIRWebSocket::OP_CLOSE:
+                $this->SetBuffer('WSState', '');
+                $this->ConnectionLost($this->Translate('Device closed the WebSocket connection'));
+                return;
+            case ShellyIRWebSocket::OP_TEXT:
+                $message = json_decode($frame['payload'], true);
+                if (is_array($message)) {
+                    $this->HandleMessage($message, $frame['payload']);
+                } else {
+                    $this->SendDebug('Empfang', 'Kein JSON: ' . substr($frame['payload'], 0, 300), 0);
+                }
+                return;
+        }
+    }
+
+    private function HandleMessage(array $message, string $raw): void
+    {
+        if (isset($message['id']) && (isset($message['result']) || isset($message['error']))) {
+            $this->HandleResponse($message, $raw);
+            return;
+        }
+        $method = (string) ($message['method'] ?? '');
+        if ($method === 'NotifyEvent') {
+            foreach ($message['params']['events'] ?? [] as $event) {
+                if (is_array($event)) {
+                    $this->HandleEvent($event);
+                }
+            }
+            return;
+        }
+        // NotifyStatus (Statusänderungen) wird nicht gebraucht
+        $this->SendDebug($method !== '' ? $method : 'Empfang', self::Shorten($raw), 0);
+    }
+
+    private function HandleEvent(array $event): void
+    {
+        $component = (string) ($event['component'] ?? '');
+        $name = (string) ($event['event'] ?? '');
+
+        if (str_starts_with($component, 'ircode:') && $name === 'receive') {
+            $this->KeyReceived((int) ($event['id'] ?? substr($component, 7)), (bool) ($event['hold'] ?? false), (float) ($event['ts'] ?? 0));
+            return;
+        }
+        if ($component === 'ir' && $name === 'raw_receive') {
+            $timings = is_array($event['timings'] ?? null) ? $event['timings'] : [];
+            $code = ShellyIRCodec::Describe($timings);
+            $this->SendDebug('Rohsignal', count($timings) . ' Werte' . ($code !== '' ? ', ' . $code : ''), 0);
+            return;
+        }
+        if (str_starts_with($component, 'ircode:') && $name === 'emit') {
+            $this->SendDebug('Gesendet', $component, 0);
+            return;
+        }
+        $this->SendDebug('Ereignis', json_encode($event), 0);
+        // Fernbedienungen/Tasten im Gerät geändert (angelernt, umbenannt, gelöscht) → Liste in 2 s neu lesen
+        if ($name === 'config_changed' || $name === 'component_added' || $name === 'component_removed'
+            || str_starts_with($component, 'irdevice:') || str_starts_with($component, 'ircode:')) {
+            $this->SetTimerInterval('Reload', 2000);
+        }
+    }
+
+    /** Erkannte Taste an die Fernbedienung weitergeben. */
+    private function KeyReceived(int $codeID, bool $hold, float $ts): void
+    {
+        $code = $this->Inventory()['codes'][(string) $codeID] ?? null;
+        if ($code === null) {
+            // Taste kennt der Controller noch nicht (gerade angelernt?) → Liste neu lesen
+            $this->LoadInventory();
+            $code = $this->Inventory()['codes'][(string) $codeID] ?? null;
+        }
+        $device = (int) ($code['device'] ?? 0);
+        $remote = (string) ($this->Inventory()['devices'][(string) $device]['name'] ?? '?');
+        $this->SendDebug('Taste', $remote . ' / ' . (string) ($code['name'] ?? $codeID) . ($hold ? ' (gehalten)' : ''), 0);
+        $this->SendDataToChildren(json_encode([
+            'DataID' => ShellyIRGuid::TO_DEVICE,
+            'Event'  => 'receive',
+            'Device' => $device,
+            'Code'   => $codeID,
+            'Hold'   => $hold,
+            'TS'     => $ts
+        ]));
+    }
+
+    // -------------------------------------------------- WebSocket-Verbindung
+
+    private function ConnectSoon(): void
+    {
+        if ($this->Host() === '') {
+            return;
+        }
+        if (!$this->HasActiveParent()) {
+            $this->SetStatusIfChanged(self::STATUS_NO_CONNECTION);
+            return;
+        }
+        $this->SetStatusIfChanged(self::STATUS_CONNECTING);
+        $this->SetTimerInterval('Connect', 1000);   // eigener Thread, nicht aus ApplyChanges/MessageSink senden
+    }
+
+    private function StartHandshake(): void
+    {
+        $this->SetTimerInterval('Connect', 0);
+        if ($this->Host() === '' || !$this->HasActiveParent()) {
+            return;
+        }
+        if ($this->GetBuffer('WSState') === 'handshake') {
+            // Keine Antwort auf den Verbindungsaufbau → Verbindung schließen, der Client Socket baut sie neu auf
+            $this->SetBuffer('WSState', '');
+            $this->ConnectionLost($this->Translate('Device did not answer the WebSocket request'));
+            return;
+        }
+        $this->ResetConnection();
+        $this->SetBuffer('WSState', 'handshake');
+        $this->SendDebug('Verbindungsaufbau', 'WebSocket zu ' . $this->Host(), 0);
+        $this->SendRaw(ShellyIRWebSocket::HandshakeRequest($this->Host(), '/rpc', base64_encode(random_bytes(16))));
+        $this->SetTimerInterval('Connect', self::HANDSHAKE_SECONDS * 1000);
+    }
+
+    /**
+     * Erste Anfrage über den WebSocket. Damit meldet sich Symcon beim Gerät an (Absender „src“) – danach schickt
+     * das Gerät seine Ereignisse. Ist ein Passwort gesetzt, kommt zuerst 401 mit den Angaben für die Anmeldung.
+     */
+    private function SendHello(bool $withAuth): void
+    {
+        // Sys.GetConfig ist geschützt: Antwortet das Gerät, ist Symcon angemeldet (Shelly.GetDeviceInfo wäre es nicht).
+        $request = ['id' => $withAuth ? 2 : 1, 'src' => $this->Source(), 'method' => 'Sys.GetConfig'];
+        if ($withAuth) {
+            $request['auth'] = json_decode($this->GetBuffer('WSAuth'), true);
+        }
+        $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode($request)));
+    }
+
+    private function HandleResponse(array $message, string $raw): void
+    {
+        $id = (int) $message['id'];
+        if (isset($message['error'])) {
+            $code = (int) ($message['error']['code'] ?? 0);
+            $this->SendDebug('Antwort ' . $id, self::Shorten($raw), 0);
+            if ($code === 401 && $id === 1) {
+                $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''));
+            } elseif ($code === 401) {
+                $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
+                $this->LogOnce('auth', $this->Translate('Device rejected the password'), KL_ERROR);
+            }
+            return;
+        }
+        if ($id === 1 || $id === 2) {
+            // Verbunden und angemeldet
+            $this->SendDebug('Verbunden', self::Shorten($raw), 0);
+            $this->SendDeviceInfoRequest();
+            $wasDown = $this->GetBuffer('DownLogged') !== '';
+            $this->SetBuffer('DownLogged', '');
+            $this->SetBuffer('AuthLogged', '');
+            $this->SetStatusIfChanged(IS_ACTIVE);
+            if ($wasDown) {
+                $this->LogMessage($this->T('Connected to %s again', $this->DeviceLabel()), KL_NOTIFY);
+            }
+            $this->SetTimerInterval('Reload', 500);   // Fernbedienungen lesen (eigener Thread)
+        }
+        if ($id === 3 && is_array($message['result'])) {
+            // Geräteangaben (auch Lebenszeichen – LastRX ist schon gesetzt)
+            $info = array_intersect_key($message['result'], array_flip(['name', 'id', 'model', 'app', 'ver', 'gen']));
+            if (json_encode($info) !== $this->ReadAttributeString('DeviceInfo')) {
+                $this->WriteAttributeString('DeviceInfo', (string) json_encode($info));
+            }
+        }
+    }
+
+    /** Geräteangaben (Name, Kennung, Firmware) – nicht geschützt, dient auch als Lebenszeichen. */
+    private function SendDeviceInfoRequest(): void
+    {
+        $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode(['id' => 3, 'src' => $this->Source(), 'method' => 'Shelly.GetDeviceInfo'])));
+    }
+
+    /** 401 über den WebSocket: Anmeldung nach Shelly-Doku (ha2 = SHA256("dummy_method:dummy_uri")). */
+    private function AnswerWebSocketChallenge(string $challenge): void
+    {
+        $password = $this->ReadPropertyString('Password');
+        if ($password === '') {
+            $this->SetStatusIfChanged(self::STATUS_PASSWORD_MISSING);
+            $this->LogOnce('auth', $this->Translate('Device is password protected – please enter the password'), KL_WARNING);
+            return;
+        }
+        $c = json_decode($challenge, true);
+        if (!is_array($c) || !isset($c['realm'], $c['nonce'])) {
+            $this->SendDebug('Anmeldung', 'Unbekannte Antwort: ' . $challenge, 0);
+            $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
+            return;
+        }
+        $cnonce = (string) random_int(100000000, 999999999);
+        $nc = '00000001';
+        $ha1 = hash('sha256', 'admin:' . $c['realm'] . ':' . $password);
+        $ha2 = hash('sha256', 'dummy_method:dummy_uri');
+        $this->SetBuffer('WSAuth', (string) json_encode([
+            'realm'     => $c['realm'],
+            'username'  => 'admin',
+            'nonce'     => $c['nonce'],
+            'cnonce'    => $cnonce,
+            'nc'        => $nc,
+            'response'  => hash('sha256', $ha1 . ':' . $c['nonce'] . ':' . $nc . ':' . $cnonce . ':auth:' . $ha2),
+            'algorithm' => 'SHA-256'
+        ]));
+        $this->SendDebug('Anmeldung', 'Anmeldung mit Passwort', 0);
+        $this->SendHello(true);
+    }
+
+    /** Lebenszeichen: kleine Anfrage schicken; bleibt jede Antwort aus, Verbindung neu aufbauen. */
+    private function KeepAlive(): void
+    {
+        if ($this->GetBuffer('WSState') !== 'open') {
+            $this->SetTimerInterval('KeepAlive', 0);
+            return;
+        }
+        if (time() - (int) $this->GetBuffer('LastRX') > self::STALE_SECONDS) {
+            $this->CloseWebSocket();
+            $this->ConnectionLost($this->T('No answer from the device for %d seconds', self::STALE_SECONDS));
+            return;
+        }
+        $this->SendDeviceInfoRequest();
+    }
+
+    /** Verbindung ist weg: melden (einmal), Status setzen. Neu aufgebaut wird sie, sobald der Client Socket wieder verbunden ist. */
+    private function ConnectionLost(string $why): void
+    {
+        $this->SendDebug('Verbindung', $why, 0);
+        $this->SetTimerInterval('KeepAlive', 0);
+        if ($this->GetStatus() === IS_ACTIVE && $this->GetBuffer('DownLogged') === '') {
+            $this->SetBuffer('DownLogged', '1');
+            $this->LogMessage($this->T('Connection to %s lost: %s', $this->DeviceLabel(), $why), KL_WARNING);
+        }
+        $this->SetStatusIfChanged(self::STATUS_NO_CONNECTION);
+        $this->SetTimerInterval('Connect', 30 * 1000);   // neuer Versuch, falls der Client Socket verbunden bleibt
+    }
+
+    /** WebSocket schließen – das Gerät trennt dann die TCP-Verbindung, der Client Socket verbindet neu. */
+    private function CloseWebSocket(): void
+    {
+        $this->SendRaw(ShellyIRWebSocket::Encode(pack('n', 1000), ShellyIRWebSocket::OP_CLOSE));
+        $this->SetBuffer('WSState', '');
+    }
+
+    private function ResetConnection(): void
+    {
+        foreach (['WSState', 'HTTP', 'RX', 'Frag', 'FragOp', 'WSAuth'] as $name) {
+            $this->SetBuffer($name, '');
+        }
+        $this->SetTimerInterval('Connect', 0);
+        $this->SetTimerInterval('KeepAlive', 0);
+    }
+
+    private function SendRaw(string $bytes): void
+    {
+        if (!$this->HasActiveParent()) {
+            return;
+        }
+        $this->SendDataToParent(json_encode(['DataID' => ShellyIRGuid::IO_TX, 'Buffer' => self::ToIO($bytes)]));
+    }
+
+    private function RegisterParent(): void
+    {
+        $old = (int) $this->GetBuffer('ParentID');
+        $new = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($old === $new) {
+            return;
+        }
+        if ($old > 0 && IPS_InstanceExists($old)) {
+            $this->UnregisterMessage($old, IM_CHANGESTATUS);
+        }
+        if ($new > 0) {
+            $this->RegisterMessage($new, IM_CHANGESTATUS);
+        }
+        $this->SetBuffer('ParentID', (string) $new);
+    }
+
+    /** Absenderkennung für das Gerät – eindeutig je Instanz. */
+    private function Source(): string
+    {
+        return 'symcon-shellyir-' . $this->InstanceID;
+    }
+
+    /** Symcon-I/Os transportieren Bytes als UTF-8-kodiertes Latin-1. */
+    private static function ToIO(string $bytes): string
+    {
+        return mb_convert_encoding($bytes, 'UTF-8', 'ISO-8859-1');
+    }
+
+    private static function FromIO(string $buffer): string
+    {
+        return mb_convert_encoding($buffer, 'ISO-8859-1', 'UTF-8');
+    }
+
+    // ------------------------------------------ Fernbedienungen und Tasten
+
+    /**
+     * Alle Fernbedienungen (irdevice) und Tasten (ircode) aus dem Gerät lesen. Das Gerät liefert sie seitenweise
+     * (nur wenige Einträge je Antwort, weil die Pulszeiten lang sind). Gespeichert wird ohne Pulszeiten,
+     * stattdessen das erkannte Protokoll. Geänderte Fernbedienungen bekommen eine Nachricht.
+     */
+    private function LoadInventory(): bool
+    {
+        if ($this->Host() === '') {
+            return false;
+        }
+        $key = 'SIR_INV_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($key, 30000)) {
+            return false;
+        }
+        try {
+            $devices = [];
+            $codes = [];
+            $offset = 0;
+            for ($page = 0; $page < self::PAGES_MAX; $page++) {
+                $res = $this->Rpc('Shelly.GetComponents', ['offset' => $offset, 'dynamic_only' => true, 'include' => ['config']], 10);
+                if (!$res['ok'] || !is_array($res['result'])) {
+                    $this->SendDebug('Fernbedienungen', 'Lesen fehlgeschlagen: ' . $this->ErrorText($res), 0);
+                    return false;
+                }
+                $components = $res['result']['components'] ?? [];
+                foreach ($components as $comp) {
+                    $this->AddComponent($comp, $devices, $codes);
+                }
+                $offset += count($components);
+                if (count($components) === 0 || $offset >= (int) ($res['result']['total'] ?? 0)) {
+                    break;
+                }
+            }
+            ksort($devices);
+            ksort($codes);
+            $new = ['devices' => $devices, 'codes' => $codes];
+            $old = $this->Inventory();
+            $this->WriteAttributeString('Inventory', (string) json_encode($new));
+            $this->SendDebug('Fernbedienungen', count($devices) . ' Fernbedienungen, ' . count($codes) . ' Tasten', 0);
+            $this->NotifyChanged($old, $new);
+            return true;
+        } finally {
+            IPS_SemaphoreLeave($key);
+        }
+    }
+
+    private function AddComponent(array $comp, array &$devices, array &$codes): void
+    {
+        $key = (string) ($comp['key'] ?? '');
+        $config = is_array($comp['config'] ?? null) ? $comp['config'] : [];
+        if (str_starts_with($key, 'irdevice:')) {
+            $id = (int) substr($key, 9);
+            $devices[(string) $id] = [
+                'name'  => (string) ($config['name'] ?? ''),
+                'type'  => (string) ($config['type'] ?? ''),
+                'model' => (string) ($config['model'] ?? '')
+            ];
+        } elseif (str_starts_with($key, 'ircode:')) {
+            $id = (int) substr($key, 7);
+            $codes[(string) $id] = [
+                'name'     => (string) ($config['name'] ?? ''),
+                'function' => (string) ($config['function'] ?? ''),
+                'device'   => (int) ($config['device_id'] ?? 0),
+                'protocol' => ShellyIRCodec::Describe(is_array($config['timings'] ?? null) ? $config['timings'] : [])
+            ];
+        }
+    }
+
+    /** Fernbedienungen, deren Angaben oder Tasten sich geändert haben, eine Nachricht schicken. */
+    private function NotifyChanged(array $old, array $new): void
+    {
+        $ids = array_unique(array_merge(array_keys($old['devices'] ?? []), array_keys($new['devices'] ?? [])));
+        foreach ($ids as $id) {
+            if (self::DeviceSnapshot($old, (int) $id) === self::DeviceSnapshot($new, (int) $id)) {
+                continue;
+            }
+            $this->SendDataToChildren(json_encode(['DataID' => ShellyIRGuid::TO_DEVICE, 'Event' => 'inventory', 'Device' => (int) $id]));
+        }
+    }
+
+    private static function DeviceSnapshot(array $inventory, int $device): string
+    {
+        $codes = array_filter($inventory['codes'] ?? [], static fn ($c) => (int) $c['device'] === $device);
+        return (string) json_encode([$inventory['devices'][(string) $device] ?? null, $codes]);
+    }
+
+    private function Inventory(): array
+    {
+        $inventory = json_decode($this->ReadAttributeString('Inventory'), true);
+        return is_array($inventory) ? $inventory : [];
+    }
+
+    // ------------------------------------------------------------- HTTP-RPC
+
+    /**
+     * Ein RPC-Aufruf per HTTP. Verlangt das Gerät eine Anmeldung (401), wird er mit Digest-Anmeldung wiederholt.
+     * @return array{ok:bool,result:mixed,err:string,msg:string}
+     */
+    private function Rpc(string $method, array $params = [], int $timeout = 5): array
+    {
+        $host = $this->Host();
+        if ($host === '') {
+            return ['ok' => false, 'result' => null, 'err' => 'config', 'msg' => ''];
+        }
+        $frame = ['id' => 1, 'method' => $method];
+        if (count($params) > 0) {
+            $frame['params'] = $params;
+        }
+        $url = 'http://' . $host . '/rpc';
+        $body = (string) json_encode($frame);
+        $res = $this->HttpPost($url, $body, [], $timeout);
+        if ($res['code'] === 401) {
+            $password = $this->ReadPropertyString('Password');
+            if ($password === '') {
+                return ['ok' => false, 'result' => null, 'err' => 'auth_missing', 'msg' => ''];
+            }
+            $header = self::DigestHeader($res['auth'], $password);
+            if ($header === '') {
+                return ['ok' => false, 'result' => null, 'err' => 'rpc', 'msg' => 'unknown login method'];
+            }
+            $res = $this->HttpPost($url, $body, ['Authorization: ' . $header], $timeout);
+            if ($res['code'] === 401) {
+                return ['ok' => false, 'result' => null, 'err' => 'auth_wrong', 'msg' => ''];
+            }
+        }
+        if ($res['code'] === 0) {
+            return ['ok' => false, 'result' => null, 'err' => 'offline', 'msg' => ''];
+        }
+        $data = json_decode($res['body'], true);
+        if (!is_array($data)) {
+            return ['ok' => false, 'result' => null, 'err' => 'rpc', 'msg' => 'HTTP ' . $res['code']];
+        }
+        if (isset($data['error'])) {
+            $msg = is_array($data['error']) ? (string) ($data['error']['message'] ?? json_encode($data['error'])) : (string) $data['error'];
+            return ['ok' => false, 'result' => null, 'err' => 'rpc', 'msg' => $msg];
+        }
+        return ['ok' => true, 'result' => $data['result'] ?? null, 'err' => '', 'msg' => ''];
+    }
+
+    /** Authorization-Kopfzeile nach RFC 7616 (Digest, SHA-256, qop=auth) aus der 401-Antwort des Geräts. */
+    private static function DigestHeader(string $challenge, string $password): string
+    {
+        if (stripos($challenge, 'Digest') === false
+            || !preg_match('/realm="?([^",]+)"?/i', $challenge, $realm)
+            || !preg_match('/nonce="?([^",]+)"?/i', $challenge, $nonce)) {
+            return '';
+        }
+        if (preg_match('/algorithm="?([^",\s]+)"?/i', $challenge, $algo) && strtoupper($algo[1]) !== 'SHA-256') {
+            return '';
+        }
+        $nc = '00000001';
+        $cnonce = bin2hex(random_bytes(8));
+        $ha1 = hash('sha256', 'admin:' . $realm[1] . ':' . $password);
+        $ha2 = hash('sha256', 'POST:/rpc');
+        $response = hash('sha256', $ha1 . ':' . $nonce[1] . ':' . $nc . ':' . $cnonce . ':auth:' . $ha2);
+        return 'Digest username="admin", realm="' . $realm[1] . '", nonce="' . $nonce[1] . '", uri="/rpc", '
+            . 'cnonce="' . $cnonce . '", nc=' . $nc . ', qop=auth, response="' . $response . '", algorithm=SHA-256';
+    }
+
+    /** @return array{code:int,body:string,auth:string} */
+    protected function HttpPost(string $url, string $body, array $headers, int $timeout): array
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER    => true,
+            CURLOPT_HEADER            => true,
+            CURLOPT_NOSIGNAL          => true,
+            CURLOPT_CONNECTTIMEOUT_MS => 3000,
+            CURLOPT_TIMEOUT           => $timeout,
+            CURLOPT_POST              => true,
+            CURLOPT_POSTFIELDS        => $body,
+            CURLOPT_HTTPHEADER        => array_merge(['Content-Type: application/json'], $headers)
+        ]);
+        $raw = (string) curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+        $error = curl_error($ch);
+        curl_close($ch);
+        $head = substr($raw, 0, $headerSize);
+        $answer = (string) substr($raw, $headerSize);
+        $auth = preg_match('/^WWW-Authenticate:\s*(.+)$/mi', $head, $m) ? trim($m[1]) : '';
+        $this->SendDebug('HTTP ' . $body, 'HTTP ' . $code . ' ' . ($code === 0 ? $error : self::Shorten($answer)), 0);
+        return ['code' => $code, 'body' => $answer, 'auth' => $auth];
+    }
+
+    private function ErrorText(array $res): string
+    {
+        switch ($res['err']) {
+            case 'offline':
+                return $this->Translate('device not reachable');
+            case 'auth_missing':
+                return $this->Translate('password missing');
+            case 'auth_wrong':
+                return $this->Translate('password wrong');
+            case 'config':
+                return $this->Translate('no address entered');
+        }
+        return (string) $res['msg'];
+    }
+
+    // ------------------------------------------------------------ Anzeige
+
+    private function OverviewText(): string
+    {
+        if ($this->Host() === '') {
+            return $this->Translate('Enter the address of the Shelly IR Controller and apply.');
+        }
+        $info = json_decode($this->ReadAttributeString('DeviceInfo'), true);
+        $parts = [];
+        if (is_array($info) && ($info['id'] ?? '') !== '') {
+            $parts[] = $this->DeviceLabel();
+            $parts[] = $this->T('Firmware %s', (string) ($info['ver'] ?? '?'));
+        }
+        $parts[] = $this->InventoryText();
+        return implode(' · ', $parts);
+    }
+
+    private function InventoryText(): string
+    {
+        $inventory = $this->Inventory();
+        return $this->T('%d remotes, %d keys', count($inventory['devices'] ?? []), count($inventory['codes'] ?? []));
+    }
+
+    /** „IRG4 (shellyirg4-…)“ bzw. Adresse, solange das Gerät unbekannt ist. */
+    private function DeviceLabel(): string
+    {
+        $info = json_decode($this->ReadAttributeString('DeviceInfo'), true);
+        $id = is_array($info) ? (string) ($info['id'] ?? '') : '';
+        $name = is_array($info) ? (string) ($info['name'] ?? '') : '';
+        if ($id === '') {
+            return $this->Host();
+        }
+        return $name !== '' ? $name . ' (' . $id . ')' : $id;
+    }
+
+    private function LogOnce(string $key, string $text, int $type): void
+    {
+        $buffer = ucfirst($key) . 'Logged';
+        if ($this->GetBuffer($buffer) !== '') {
+            return;
+        }
+        $this->SetBuffer($buffer, '1');
+        $this->LogMessage($text, $type);
+    }
+
+    private function Host(): string
+    {
+        return trim($this->ReadPropertyString('Host'));
+    }
+
+    private static function Shorten(string $text): string
+    {
+        return strlen($text) > 600 ? substr($text, 0, 600) . ' …' : $text;
+    }
+
+    /** Text in der Sprache von Symcon (Übersetzungen in locale.json), Platzhalter wie bei sprintf. */
+    private function T(string $text, ...$args): string
+    {
+        $text = $this->Translate($text);
+        return count($args) > 0 ? vsprintf($text, $args) : $text;
+    }
+
+    private function SetStatusIfChanged(int $status): void
+    {
+        if ($this->GetStatus() !== $status) {
+            $this->SetStatus($status);
+        }
+    }
+}

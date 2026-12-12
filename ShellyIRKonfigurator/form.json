@@ -1,0 +1,22 @@
+{
+  "elements": [],
+  "actions": [
+    { "type": "Label", "name": "Overview", "caption": "" },
+    {
+      "type": "Configurator",
+      "name": "Remotes",
+      "caption": "Remotes in the Shelly IR Controller",
+      "rowCount": 10,
+      "add": false,
+      "delete": true,
+      "sort": { "column": "name", "direction": "ascending" },
+      "columns": [
+        { "caption": "Name", "name": "name", "width": "auto" },
+        { "caption": "Type", "name": "type", "width": "140px" },
+        { "caption": "Keys", "name": "keys", "width": "80px" },
+        { "caption": "ID", "name": "remote", "width": "70px" }
+      ],
+      "values": []
+    }
+  ]
+}

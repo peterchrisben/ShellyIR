@@ -1,0 +1,12 @@
+{
+  "id": "{7722166F-53AE-404C-9BB3-9C46B37301DF}",
+  "name": "ShellyIR Fernbedienung",
+  "type": 3,
+  "vendor": "Shelly",
+  "aliases": ["ShellyIR Fernbedienung"],
+  "parentRequirements": ["{17ED47BE-2814-4A30-907B-E53E1FAB1C77}"],
+  "childRequirements": [],
+  "implemented": ["{91DFE388-4C9E-42E1-8FC0-B2CE233F1321}"],
+  "prefix": "SIRF",
+  "url": "https://github.com/peterchrisben/ShellyIR"
+}

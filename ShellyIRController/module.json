@@ -1,0 +1,15 @@
+{
+  "id": "{03927C20-5AE2-4E28-AE34-05AEDF3DA641}",
+  "name": "ShellyIR Controller",
+  "type": 2,
+  "vendor": "Shelly",
+  "aliases": ["ShellyIR Controller"],
+  "parentRequirements": ["{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}"],
+  "childRequirements": ["{91DFE388-4C9E-42E1-8FC0-B2CE233F1321}"],
+  "implemented": [
+    "{018EF6B5-AB94-40C6-AA53-46943E824ACF}",
+    "{17ED47BE-2814-4A30-907B-E53E1FAB1C77}"
+  ],
+  "prefix": "SIR",
+  "url": "https://github.com/peterchrisben/ShellyIR"
+}

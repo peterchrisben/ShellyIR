@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../libs/ShellyIRCommon.php';
+
+/*
+ * ShellyIR Konfigurator – listet die im Shelly IR Controller gespeicherten Fernbedienungen und legt per Klick
+ * eine Fernbedienungs-Instanz an.
+ * Autor: Peter Chrisben · Lizenz: CC BY-NC-SA 4.0
+ */
+class ShellyIRKonfigurator extends IPSModule
+{
+    public function Create()
+    {
+        parent::Create();
+        $this->ConnectParent(ShellyIRGuid::CONTROLLER);
+    }
+
+    public function ApplyChanges()
+    {
+        parent::ApplyChanges();
+        // Der Konfigurator braucht keine Tastendrücke
+        $this->SetReceiveDataFilter('.*"Event":"none".*');
+    }
+
+    public function ReceiveData($JSONString)
+    {
+        return '';
+    }
+
+    public function GetConfigurationForm()
+    {
+        $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
+        $inventory = null;
+        if ($this->HasActiveParent()) {
+            $answer = json_decode((string) $this->SendDataToParent(json_encode([
+                'DataID'   => ShellyIRGuid::TO_CONTROLLER,
+                'Function' => 'GetInventory'
+            ])), true);
+            $inventory = $answer['Inventory'] ?? null;
+        }
+        if (!is_array($inventory) || !isset($inventory['devices'])) {
+            $form['actions'][0]['caption'] = $this->Translate('No list of remotes yet. Is the ShellyIR Controller connected (status green)?');
+            $form['actions'][1]['values'] = $this->Rows([], []);
+            return json_encode(ShellyIRVersion::Append($form));
+        }
+        $form['actions'][0]['caption'] = count($inventory['devices']) === 0
+            ? $this->Translate('No remotes stored in the device yet – learn or import them in the web interface of the device.')
+            : $this->T('%d remotes in the device', count($inventory['devices']));
+        $form['actions'][1]['values'] = $this->Rows($inventory['devices'], $inventory['codes'] ?? []);
+        return json_encode(ShellyIRVersion::Append($form));
+    }
+
+    private function Rows(array $devices, array $codes): array
+    {
+        $count = [];
+        foreach ($codes as $code) {
+            $device = (string) $code['device'];
+            $count[$device] = ($count[$device] ?? 0) + 1;
+        }
+        $existing = $this->ExistingInstances();
+        $rows = [];
+        foreach ($devices as $id => $device) {
+            $name = (string) $device['name'] !== '' ? (string) $device['name'] : $this->T('Remote %d', (int) $id);
+            $rows[] = [
+                'name'       => $name,
+                'type'       => $this->TypeText((string) $device['type']),
+                'keys'       => $count[(string) $id] ?? 0,
+                'remote'     => (int) $id,
+                'instanceID' => $existing[(int) $id] ?? 0,
+                'create'     => [
+                    'moduleID'      => ShellyIRGuid::REMOTE,
+                    'configuration' => ['RemoteID' => (int) $id],
+                    'name'          => $name
+                ]
+            ];
+            unset($existing[(int) $id]);
+        }
+        // Instanzen, deren Fernbedienung im Gerät gelöscht wurde
+        foreach ($existing as $id => $instanceID) {
+            $rows[] = [
+                'name'       => IPS_GetName($instanceID) . ' ' . $this->Translate('(no longer in the device)'),
+                'type'       => '',
+                'keys'       => '',
+                'remote'     => $id,
+                'instanceID' => $instanceID
+            ];
+        }
+        return $rows;
+    }
+
+    /** Fernbedienungs-ID => Instanz-ID aller Fernbedienungen am selben Controller */
+    private function ExistingInstances(): array
+    {
+        $parent = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        $result = [];
+        foreach (IPS_GetInstanceListByModuleID(ShellyIRGuid::REMOTE) as $instanceID) {
+            if (IPS_GetInstance($instanceID)['ConnectionID'] === $parent) {
+                $result[(int) IPS_GetProperty($instanceID, 'RemoteID')] = $instanceID;
+            }
+        }
+        return $result;
+    }
+
+    private function TypeText(string $type): string
+    {
+        $types = [
+            ''             => $this->Translate('Any remote'),
+            'tv'           => $this->Translate('TV'),
+            'ac'           => $this->Translate('Air conditioner'),
+            'audio'        => $this->Translate('Audio system'),
+            'dvd'          => $this->Translate('DVD player'),
+            'projector'    => $this->Translate('Projector'),
+            'fan'          => $this->Translate('Fan'),
+            'light'        => $this->Translate('Light'),
+            'media_player' => $this->Translate('Media player'),
+            'heater'       => $this->Translate('Heater')
+        ];
+        return $types[$type] ?? $type;
+    }
+
+    /** Text in der Sprache von Symcon (Übersetzungen in locale.json), Platzhalter wie bei sprintf. */
+    private function T(string $text, ...$args): string
+    {
+        $text = $this->Translate($text);
+        return count($args) > 0 ? vsprintf($text, $args) : $text;
+    }
+}

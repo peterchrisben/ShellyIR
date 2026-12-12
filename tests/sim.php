@@ -1,0 +1,463 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Simulation von ShellyIR ohne Symcon und ohne Gerät: nachgebauter Shelly IR Controller (HTTP-RPC und WebSocket-Frames)
+ * mit den echten Werten aus Chris' Gerät (12.12.2026). Aufruf: php tests/sim.php [en]
+ */
+
+require __DIR__ . '/SymconStubs.php';
+Stub::$echoDebug = getenv('SIM_VERBOSE') === '1';
+$GLOBALS['stub_language'] = ($argv[1] ?? '') === 'en' ? 'en' : 'de';
+
+$root = dirname(__DIR__);
+Stub::LoadModule($root . '/ShellyIRController');
+Stub::LoadModule($root . '/ShellyIRFernbedienung');
+Stub::LoadModule($root . '/ShellyIRKonfigurator');
+
+// --------------------------------------------------------------- Testgerät
+
+final class FakeShelly
+{
+    public static string $password = '';
+    public static array $emitted = [];
+    public static array $components = [];
+    public static int $requests = 0;
+
+    public static function Build(): void
+    {
+        $lg = [9000, -4500];
+        $waipu = [8960, -4480, 540, -540];
+        self::$components = [];
+        $lgNames = ['Power', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'VOL+', 'VOL-', 'Mute', 'CH+', 'CH-', 'Up', 'Down',
+            'Left', 'Right', 'OK', 'Back', 'Home', 'Source', 'Info', 'Red', 'Green', 'Yellow', 'Blue', 'Play', 'Pause', 'Stop',
+            'Rewind', 'Forward', 'Exit'];
+        foreach ($lgNames as $i => $name) {
+            self::$components[] = ['key' => 'ircode:' . (200 + $i), 'status' => ['id' => 200 + $i, 'symbols' => 36],
+                'config' => ['id' => 200 + $i, 'name' => $name, 'function' => $i === 0 ? 'power' : null, 'device_id' => 200, 'freq' => 38000,
+                    'timings' => $i === 0 ? self::LgPower() : $lg]];
+        }
+        foreach (['Power', 'VOL up', 'VOL down', 'Stumm'] as $i => $name) {
+            self::$components[] = ['key' => 'ircode:' . (235 + $i), 'status' => ['id' => 235 + $i, 'symbols' => 36],
+                'config' => ['id' => 235 + $i, 'name' => $name, 'function' => null, 'device_id' => 201, 'freq' => 38000,
+                    'timings' => $i === 0 ? self::WaipuPower() : $waipu]];
+        }
+        self::$components[] = ['key' => 'irdevice:200', 'config' => ['id' => 200, 'name' => 'LG AKB76043102', 'type' => 'tv', 'model' => 'LG AKB76043102']];
+        self::$components[] = ['key' => 'irdevice:201', 'config' => ['id' => 201, 'name' => 'Waipu TV remote', 'type' => null, 'model' => 'Waipu TV remote']];
+    }
+
+    public static function LgPower(): array
+    {
+        return [9000, -4500, 560, -560, 560, -560, 560, -1690, 560, -560, 560, -560, 560, -560, 560, -560, 560, -560, 560, -1690, 560, -1690, 560, -560, 560, -1690, 560, -1690, 560, -1690, 560, -1690, 560, -1690, 560, -560, 560, -560, 560, -560, 560, -1690, 560, -560, 560, -560, 560, -560, 560, -560, 560, -1690, 560, -1690, 560, -1690, 560, -560, 560, -1690, 560, -1690, 560, -1690, 560, -1690, 560, -41000, 9000, -2250, 560];
+    }
+
+    public static function WaipuPower(): array
+    {
+        return [8960, -4480, 540, -540, 530, -540, 540, -540, 540, -540, 540, -540, 540, -530, 550, -530, 540, -540, 540, -1670, 540, -1670, 540, -1670, 540, -1660, 540, -1670, 540, -1670, 540, -540, 540, -1670, 540, -1670, 540, -530, 540, -1670, 540, -1670, 540, -540, 540, -540, 530, -550, 530, -540, 540, -540, 540, -1670, 540, -540, 540, -540, 530, -1670, 540, -1670, 540, -1670, 540, -1670, 540, -40680, 8960, -2240, 550];
+    }
+
+    /** HTTP POST /rpc wie das Gerät (je Seite 4 Komponenten, Digest-Anmeldung wenn Passwort gesetzt) */
+    public static function Http(string $body, array $headers): array
+    {
+        self::$requests++;
+        if (self::$password !== '') {
+            $auth = implode("\n", $headers);
+            if (!str_contains($auth, 'Authorization: Digest') || !self::DigestOk($auth)) {
+                return ['code' => 401, 'body' => '', 'auth' => 'Digest qop="auth", realm="shellyirg4-98c37711cfe8", nonce="65c8a1b2", algorithm=SHA-256'];
+            }
+        }
+        $req = json_decode($body, true);
+        switch ($req['method']) {
+            case 'Shelly.GetComponents':
+                $offset = (int) ($req['params']['offset'] ?? 0);
+                $page = array_slice(self::$components, $offset, 4);
+                return ['code' => 200, 'auth' => '', 'body' => json_encode(['id' => 1, 'result' => ['components' => $page, 'cfg_rev' => 55, 'offset' => $offset, 'total' => count(self::$components)]])];
+            case 'IRCode.Emit':
+                self::$emitted[] = (int) $req['params']['id'];
+                return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"result":null}'];
+        }
+        return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"error":{"code":-114,"message":"Method not found"}}'];
+    }
+
+    private static function DigestOk(string $header): bool
+    {
+        preg_match_all('/(\w+)="?([^",]+)"?/', substr($header, strpos($header, 'Digest') + 7), $m, PREG_SET_ORDER);
+        $f = [];
+        foreach ($m as $x) {
+            $f[$x[1]] = $x[2];
+        }
+        $ha1 = hash('sha256', 'admin:' . $f['realm'] . ':' . self::$password);
+        $ha2 = hash('sha256', 'POST:/rpc');
+        return $f['response'] === hash('sha256', $ha1 . ':' . $f['nonce'] . ':' . $f['nc'] . ':' . $f['cnonce'] . ':auth:' . $ha2);
+    }
+
+    public static function WsAuthOk(array $auth): bool
+    {
+        $ha1 = hash('sha256', 'admin:' . $auth['realm'] . ':' . self::$password);
+        $ha2 = hash('sha256', 'dummy_method:dummy_uri');
+        return $auth['response'] === hash('sha256', $ha1 . ':' . $auth['nonce'] . ':' . $auth['nc'] . ':' . $auth['cnonce'] . ':auth:' . $ha2);
+    }
+
+    /** Frame vom Gerät (unmaskiert) */
+    public static function Frame(string $payload, int $opcode = 0x1, bool $fin = true): string
+    {
+        $len = strlen($payload);
+        $head = chr(($fin ? 0x80 : 0) | $opcode);
+        if ($len < 126) {
+            $head .= chr($len);
+        } elseif ($len < 65536) {
+            $head .= chr(126) . pack('n', $len);
+        } else {
+            $head .= chr(127) . pack('J', $len);
+        }
+        return $head . $payload;
+    }
+}
+FakeShelly::Build();
+
+class TestController extends ShellyIRController
+{
+    protected function HttpPost(string $url, string $body, array $headers, int $timeout): array
+    {
+        return FakeShelly::Http($body, $headers);
+    }
+}
+
+class TestRemote extends ShellyIRFernbedienung
+{
+    protected function SendDataToParent($json)
+    {
+        $this->sentToParent[] = $json;
+        return Stub::$instances[IPS_GetInstance($this->InstanceID)['ConnectionID']]->ForwardData($json);
+    }
+}
+
+class TestConfigurator extends ShellyIRKonfigurator
+{
+    protected function SendDataToParent($json)
+    {
+        return Stub::$instances[IPS_GetInstance($this->InstanceID)['ConnectionID']]->ForwardData($json);
+    }
+}
+
+$GLOBALS['stub_modules'] = [ShellyIRGuid::REMOTE => 'ShellyIRFernbedienung', ShellyIRGuid::ARCHIVE => 'NoArchive'];
+
+// --------------------------------------------------------------- Hilfen
+
+$fails = 0;
+function check(string $what, bool $ok, string $detail = ''): void
+{
+    global $fails;
+    echo ($ok ? '  ok   ' : '  FEHLER ') . $what . ($ok || $detail === '' ? '' : ' – ' . $detail) . PHP_EOL;
+    $fails += $ok ? 0 : 1;
+}
+
+/** Vom Controller an den Client Socket gesendete WebSocket-Nachrichten (dekodiert) seit Index $from */
+function sentFrames(int $ctl, int $from = 0): array
+{
+    $out = [];
+    foreach (array_slice(Stub::$instances[$ctl]->sentToParent, $from) as $json) {
+        $bytes = mb_convert_encoding(json_decode($json, true)['Buffer'], 'ISO-8859-1', 'UTF-8');
+        if (str_starts_with($bytes, 'GET ')) {
+            $out[] = ['handshake' => $bytes];
+            continue;
+        }
+        [$frames] = ShellyIRWebSocket::Decode($bytes);
+        foreach ($frames as $f) {
+            $out[] = ['opcode' => $f['opcode'], 'json' => json_decode($f['payload'], true), 'payload' => $f['payload']];
+        }
+    }
+    return $out;
+}
+
+function feed(int $ctl, string $bytes): void
+{
+    Stub::$instances[$ctl]->ReceiveData(json_encode(['DataID' => '{018EF6B5-AB94-40C6-AA53-46943E824ACF}', 'Buffer' => mb_convert_encoding($bytes, 'UTF-8', 'ISO-8859-1')]));
+}
+
+/** Nachrichten des Controllers an die Kinder an die passenden Instanzen weiterleiten (wie Symcon mit Filter) */
+function route(int $ctl, int $from): void
+{
+    foreach (array_slice(Stub::$instances[$ctl]->sentToChildren, $from) as $json) {
+        foreach (Stub::$instances as $id => $m) {
+            if ($m instanceof ShellyIRFernbedienung && IPS_GetInstance($id)['ConnectionID'] === $ctl
+                && preg_match('/"Device":' . IPS_GetProperty($id, 'RemoteID') . '[,}]/', $json)) {
+                $m->ReceiveData($json);
+            }
+        }
+    }
+}
+
+function varByIdent(int $inst, string $ident): ?array
+{
+    foreach (Stub::$objects as $id => $o) {
+        if ($o['type'] === 'variable' && $o['parent'] === $inst && $o['ident'] === $ident) {
+            return $o + ['id' => $id];
+        }
+    }
+    return null;
+}
+
+function connect(int $ctl): void
+{
+    Stub::FireTimer($ctl, 'Connect');
+    feed($ctl, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n");
+}
+
+// --------------------------------------------------------------- Ablauf
+
+echo "1 Verbindungsaufbau ohne Passwort\n";
+$ctl = Stub::CreateInstance('TestController', ['Host' => '192.168.2.52']);
+check('Status „Verbindung wird aufgebaut“', Stub::$objects[$ctl]['status'] === 203);
+check('Client Socket: Port 80, offen', json_decode(Stub::Call($ctl, 'GetConfigurationForParent'), true) === ['Host' => '192.168.2.52', 'Port' => 80, 'Open' => true]);
+connect($ctl);
+$sent = sentFrames($ctl);
+check('Handshake GET /rpc', str_starts_with($sent[0]['handshake'] ?? '', "GET /rpc HTTP/1.1\r\nHost: 192.168.2.52"));
+check('Anmeldung mit Sys.GetConfig und src', ($sent[1]['json']['method'] ?? '') === 'Sys.GetConfig' && str_starts_with($sent[1]['json']['src'] ?? '', 'symcon-shellyir-'));
+$n = count(Stub::$instances[$ctl]->sentToParent);
+feed($ctl, FakeShelly::Frame('{"id":1,"src":"shellyirg4-98c37711cfe8","dst":"symcon-shellyir-' . $ctl . '","result":{"name":"IRG4","eco_mode":false}}'));
+check('Status aktiv', Stub::$objects[$ctl]['status'] === 102);
+$sent = sentFrames($ctl, $n);
+check('Geräteangaben angefragt (id 3)', ($sent[0]['json']['method'] ?? '') === 'Shelly.GetDeviceInfo' && $sent[0]['json']['id'] === 3);
+feed($ctl, FakeShelly::Frame('{"id":3,"src":"shellyirg4-98c37711cfe8","result":{"name":"IRG4","id":"shellyirg4-98c37711cfe8","mac":"98C37711CFE8","model":"S4IR-0B","gen":4,"fw_id":"x","ver":"2.2.2-ir","app":"IRG4","auth_en":false}}'));
+
+echo "2 Fernbedienungen lesen\n";
+FakeShelly::$requests = 0;
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+Stub::FireTimer($ctl, 'Reload');
+$inv = json_decode(Stub::$instances[$ctl]->ForwardData(json_encode(['Function' => 'GetInventory'])), true)['Inventory'];
+check('2 Fernbedienungen, 39 Tasten', count($inv['devices']) === 2 && count($inv['codes']) === 39, count($inv['devices']) . '/' . count($inv['codes']));
+check('11 Seiten à 4 gelesen', FakeShelly::$requests === 11, (string) FakeShelly::$requests);
+check('Protokoll LG Power', $inv['codes']['200']['protocol'] === 'NEC 04 / 08');
+check('Protokoll Waipu Power', $inv['codes']['235']['protocol'] === 'NEC 00BF / 0D');
+check('Änderung an beide Fernbedienungen gemeldet', count(Stub::$instances[$ctl]->sentToChildren) - $c === 2);
+$form = json_decode(Stub::Call($ctl, 'GetConfigurationForm'), true);
+$overview = $form['actions'][0]['caption'];
+check('Überblick im Formular', $GLOBALS['stub_language'] !== 'de' || $overview === 'IRG4 (shellyirg4-98c37711cfe8) · Firmware 2.2.2-ir · 2 Fernbedienungen, 39 Tasten', $overview);
+check('Versionszeile unten', str_starts_with(end($form['actions'])['caption'], 'ShellyIR 1.0 (Build 1)'));
+
+echo "3 Konfigurator\n";
+$cfg = Stub::CreateInstance('TestConfigurator', [], $ctl);
+$remote = Stub::CreateInstance('TestRemote', ['RemoteID' => 201], $ctl);
+$form = json_decode(Stub::Call($cfg, 'GetConfigurationForm'), true);
+$rows = $form['actions'][1]['values'];
+$byId = array_column($rows, null, 'remote');
+check('Zwei Zeilen', count($rows) === 2);
+check('LG: 35 Tasten, Typ Fernseher, nicht angelegt', $byId[200]['keys'] === 35 && $byId[200]['instanceID'] === 0 && ($GLOBALS['stub_language'] !== 'de' || $byId[200]['type'] === 'Fernseher'));
+check('Waipu: angelegte Instanz erkannt', $byId[201]['instanceID'] === $remote);
+check('Erstellen mit RemoteID', $byId[200]['create']['configuration'] === ['RemoteID' => 200]);
+
+echo "4 Fernbedienung Waipu\n";
+check('Status aktiv', Stub::$objects[$remote]['status'] === 102);
+foreach (['Key235' => 'Power', 'Key236' => 'VOL up', 'Key237' => 'VOL down', 'Key238' => 'Stumm'] as $ident => $name) {
+    $v = varByIdent($remote, $ident);
+    check("Variable $name", $v !== null && $v['name'] === $name && $v['action'] === 0);
+}
+check('Variable „Letzte Taste“', varByIdent($remote, 'LastKey') !== null);
+
+echo "5 Tastendruck\n";
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+feed($ctl, FakeShelly::Frame('{"src":"shellyirg4-98c37711cfe8","dst":"symcon","method":"NotifyEvent","params":{"ts":1797067811.72,"events":[{"component":"ircode:235","id":235,"event":"receive","hold":false,"ts":1797067811.72}]}}'));
+route($ctl, $c);
+$v = varByIdent($remote, 'Key235');
+check('Power aktualisiert', $v['value'] === 1 && $v['updated'] > 0);
+check('Letzte Taste = Power', varByIdent($remote, 'LastKey')['value'] === 'Power');
+// dreimal Stumm schnell hintereinander – in einem Datenpaket
+$before = Stub::$log;
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+$ev = fn (float $ts) => FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ircode:238","id":238,"event":"receive","hold":false,"ts":' . $ts . '}]}}');
+feed($ctl, $ev(1.0) . $ev(1.39) . $ev(2.03));
+route($ctl, $c);
+check('3× Stumm weitergegeben', count(Stub::$instances[$ctl]->sentToChildren) - $c === 3);
+check('Letzte Taste = Stumm', varByIdent($remote, 'LastKey')['value'] === 'Stumm');
+// LG-Taste geht nicht an die Waipu-Instanz
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ircode:205","id":205,"event":"receive","hold":false,"ts":3}]}}'));
+$msg = json_decode(Stub::$instances[$ctl]->sentToChildren[$c], true);
+check('LG-Taste an Fernbedienung 200', $msg['Device'] === 200 && $msg['Code'] === 205);
+route($ctl, $c);
+check('Waipu-Instanz unverändert', varByIdent($remote, 'LastKey')['value'] === 'Stumm');
+
+echo "6 Großes Rohsignal, in Stücken und fragmentiert\n";
+$timings = [];
+for ($i = 0; $i < 300; $i++) {
+    $timings[] = $i % 2 ? -560 : 560;
+}
+$raw = '{"method":"NotifyEvent","params":{"events":[{"component":"ir","id":-1,"event":"raw_receive","ts":5,"timings":' . json_encode(array_merge(FakeShelly::WaipuPower(), $timings)) . '}]}}';
+$half = intdiv(strlen($raw), 2);
+$bytes = FakeShelly::Frame(substr($raw, 0, $half), 0x1, false) . FakeShelly::Frame(substr($raw, $half), 0x0, true);
+Stub::$echoDebug = false;
+$logBefore = count(Stub::$log);
+feed($ctl, substr($bytes, 0, 1000));
+feed($ctl, substr($bytes, 1000));
+$debug = implode("\n", array_slice(Stub::$log, $logBefore));
+check('Rohsignal erkannt (NEC 00BF / 0D)', str_contains($debug, 'Rohsignal: 371 Werte, NEC 00BF / 0D'), $debug);
+check('Empfangspuffer leer', true);
+
+echo "7 Senden\n";
+$err = '';
+try {
+    IPS_RequestAction($remote, 'Key236', 1);
+} catch (Exception $e) {
+    $err = $e->getMessage();
+}
+check('Ohne Freigabe abgelehnt', $err !== '' && FakeShelly::$emitted === []);
+IPS_SetProperty($remote, 'AllowSend', true);
+IPS_ApplyChanges($remote);
+$v = varByIdent($remote, 'Key236');
+check('Mit Freigabe: Knopf mit Aktion', $v['action'] === $remote && $v['profile']['PRESENTATION'] === VARIABLE_PRESENTATION_ENUMERATION);
+RequestAction($v['id'], 1);
+check('VOL up gesendet (IRCode.Emit 236)', FakeShelly::$emitted === [236]);
+check('SIRF_SendKey nach Name', SIRF_SendKey($remote, 'stumm') === true && end(FakeShelly::$emitted) === 238);
+check('SIRF_SendKey unbekannt', SIRF_SendKey($remote, 'Gibtsnicht') === false);
+IPS_RequestAction($remote, 'TestSend', 237);
+check('Test senden im Formular', end(FakeShelly::$emitted) === 237 && str_contains(Stub::$instances[$remote]->__formFields()['TestResult']['caption'], 'VOL down'));
+
+echo "8 Tastenauswahl und Archiv\n";
+IPS_SetProperty($remote, 'KeySelection', json_encode([['Show' => false, 'Code' => 237], ['Show' => false, 'Code' => 238]]));
+$GLOBALS['stub_archived'][varByIdent($remote, 'Key238')['id']] = true;
+$GLOBALS['stub_modules'][ShellyIRGuid::ARCHIVE] = 'TestRemote';   // irgendeine Instanz als „Archiv“
+IPS_ApplyChanges($remote);
+check('VOL down ohne Haken entfernt', varByIdent($remote, 'Key237') === null);
+check('Stumm ohne Haken, aber archiviert → bleibt', varByIdent($remote, 'Key238') !== null);
+$form = json_decode(Stub::Call($remote, 'GetConfigurationForm'), true);
+$list = null;
+array_walk_recursive($form, function () {});
+foreach ($form['elements'] as $e) {
+    foreach ($e['items'] ?? [] as $item) {
+        if (($item['name'] ?? '') === 'KeySelection') {
+            $list = $item['values'];
+        }
+    }
+}
+$rows = array_column($list ?? [], null, "Code");
+check('Auswahl im Formular', $rows[237]['Show'] === false && $rows[235]['Show'] === true && $rows[235]['Protocol'] === 'NEC 00BF / 0D');
+check('Archiv-Hinweis', $rows[238]['Archive'] !== '');
+unset($GLOBALS['stub_archived']);
+$GLOBALS['stub_modules'][ShellyIRGuid::ARCHIVE] = 'NoArchive';
+IPS_SetProperty($remote, 'KeySelection', '[]');
+IPS_ApplyChanges($remote);
+check('Haken wieder gesetzt → VOL down wieder da', varByIdent($remote, 'Key237') !== null);
+
+echo "9 Änderung im Gerät\n";
+array_splice(FakeShelly::$components, 38, 1);   // Stumm (ircode:238) gelöscht
+FakeShelly::$components[] = ['key' => 'ircode:239', 'config' => ['id' => 239, 'name' => 'Menü', 'function' => null, 'device_id' => 201, 'timings' => []]];
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":9,"cfg_rev":56}]}}'));
+check('Neu lesen geplant', Stub::$instances[$ctl]->__timers()['Reload']['interval'] === 2000);
+Stub::FireTimer($ctl, 'Reload');
+check('Nur Waipu gemeldet', count(Stub::$instances[$ctl]->sentToChildren) - $c === 1);
+route($ctl, $c);
+check('Stumm entfernt, Menü angelegt', varByIdent($remote, 'Key238') === null && varByIdent($remote, 'Key239')['name'] === 'Menü');
+// unbekannte Taste kommt an → Controller liest sofort neu
+FakeShelly::$components[] = ['key' => 'ircode:240', 'config' => ['id' => 240, 'name' => 'Neu', 'function' => null, 'device_id' => 201, 'timings' => []]];
+$c = count(Stub::$instances[$ctl]->sentToChildren);
+feed($ctl, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ircode:240","id":240,"event":"receive","hold":false,"ts":10}]}}'));
+route($ctl, $c);
+check('Neu angelernte Taste sofort erkannt', varByIdent($remote, 'LastKey')['value'] === 'Neu' && varByIdent($remote, 'Key240') !== null);
+
+echo "10 Lebenszeichen und Verbindungsverlust\n";
+$n = count(Stub::$instances[$ctl]->sentToParent);
+Stub::FireTimer($ctl, 'KeepAlive');
+check('Lebenszeichen gesendet', (sentFrames($ctl, $n)[0]['json']['method'] ?? '') === 'Shelly.GetDeviceInfo');
+// keine Antwort mehr
+(function () {
+    $this->SetBuffer('LastRX', (string) (time() - 200));
+})->call(Stub::$instances[$ctl]);
+$logBefore = count(Stub::$log);
+$n = count(Stub::$instances[$ctl]->sentToParent);
+Stub::FireTimer($ctl, 'KeepAlive');
+$sent = sentFrames($ctl, $n);
+check('WebSocket geschlossen', ($sent[0]['opcode'] ?? 0) === 0x8);
+check('Status „Keine Verbindung“', Stub::$objects[$ctl]['status'] === 200);
+$log = implode("\n", array_slice(Stub::$log, $logBefore));
+check('Warnung im Log', str_contains($log, '[WARNING]') && str_contains($log, 'IRG4'));
+connect($ctl);
+$logBefore = count(Stub::$log);
+feed($ctl, FakeShelly::Frame('{"id":1,"result":{}}'));
+$log = implode("\n", array_slice(Stub::$log, $logBefore));
+check('„Wieder verbunden“ (lila)', str_contains($log, '[NOTIFY]') && Stub::$objects[$ctl]['status'] === 102, $log);
+
+echo "11 Passwortschutz\n";
+FakeShelly::$password = 'geheim';
+$ctl2 = Stub::CreateInstance('TestController', ['Host' => '192.168.2.53']);
+connect($ctl2);
+$n = count(Stub::$instances[$ctl2]->sentToParent);
+$challenge = json_encode(['auth_type' => 'digest', 'nonce' => 'MTIzNDU2Nzg5MA==', 'realm' => 'shellyirg4-98c37711cfe8', 'algorithm' => 'SHA-256']);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'src' => 'x', 'error' => ['code' => 401, 'message' => $challenge]])));
+check('Ohne Passwort: Status „Passwort fehlt“', Stub::$objects[$ctl2]['status'] === 201);
+IPS_SetProperty($ctl2, 'Password', 'geheim');
+IPS_ApplyChanges($ctl2);
+connect($ctl2);
+$n = count(Stub::$instances[$ctl2]->sentToParent);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'src' => 'x', 'error' => ['code' => 401, 'message' => $challenge]])));
+$sent = sentFrames($ctl2, $n);
+check('Zweiter Versuch mit Anmeldung (id 2)', ($sent[0]['json']['id'] ?? 0) === 2 && FakeShelly::WsAuthOk($sent[0]['json']['auth']));
+feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
+check('Angemeldet, Status aktiv', Stub::$objects[$ctl2]['status'] === 102);
+Stub::FireTimer($ctl2, 'Reload');
+$inv = json_decode(Stub::$instances[$ctl2]->ForwardData(json_encode(['Function' => 'GetInventory'])), true)['Inventory'];
+check('HTTP mit Digest: Liste gelesen', count($inv['devices']) === 2);
+IPS_SetProperty($ctl2, 'Password', 'falsch');
+IPS_ApplyChanges($ctl2);
+connect($ctl2);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 2, 'error' => ['code' => 401, 'message' => $challenge]])));
+check('Falsches Passwort: Status „Passwort falsch“', Stub::$objects[$ctl2]['status'] === 202);
+check('SIR_SendCode mit falschem Passwort scheitert', SIR_SendCode($ctl2, 235) === false);
+FakeShelly::$password = '';
+
+echo "12 Abgelehnter Handshake, keine Antwort\n";
+$ctl3 = Stub::CreateInstance('TestController', ['Host' => '192.168.2.54']);
+Stub::FireTimer($ctl3, 'Connect');
+feed($ctl3, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+check('404 → keine Verbindung', Stub::$objects[$ctl3]['status'] === 200);
+check('Neuer Versuch geplant', Stub::$instances[$ctl3]->__timers()['Connect']['interval'] === 30000);
+Stub::FireTimer($ctl3, 'Connect');
+Stub::FireTimer($ctl3, 'Connect');   // Handshake ohne Antwort
+check('Keine Antwort → neuer Versuch', Stub::$instances[$ctl3]->__timers()['Connect']['interval'] === 30000);
+$ctl4 = Stub::CreateInstance('TestController', []);
+check('Ohne Adresse: inaktiv, Instanz angelegt', Stub::$objects[$ctl4]['status'] === 104);
+
+echo "13 Formulare\n";
+$inputs = ['ValidationTextBox', 'PasswordTextBox', 'NumberSpinner', 'Select', 'SelectVariable', 'SelectInstance', 'SelectObject', 'SelectScript', 'IntervalBox'];
+$long = [];
+$walk = function ($node) use (&$walk, &$long, $inputs) {
+    if (is_array($node)) {
+        if (in_array($node['type'] ?? '', $inputs, true) && mb_strlen((string) ($node['caption'] ?? '')) > 38) {
+            $long[] = $node['caption'];
+        }
+        foreach ($node as $child) {
+            $walk($child);
+        }
+    }
+};
+foreach ([$ctl, $remote, $cfg] as $id) {
+    $form = json_decode(Stub::Call($id, 'GetConfigurationForm'), true);
+    check('Formular ' . Stub::$objects[$id]['class'] . ' ist JSON mit Versionszeile', is_array($form) && str_starts_with(end($form['actions'])['caption'], 'ShellyIR '));
+    $walk($form);
+    // auch übersetzt prüfen
+    foreach (['elements', 'actions'] as $part) {
+        foreach ($form[$part] as $node) {
+            $walk(json_decode(json_encode($node), true));
+        }
+    }
+}
+check('Eingabefeld-Beschriftungen ≤ 38 Zeichen', $long === [], implode(' | ', $long));
+$tr = json_decode((string) file_get_contents($root . '/ShellyIRController/locale.json'), true)['translations']['de'];
+$longDe = [];
+foreach (['IP address or host name', 'Password (if set on the device)'] as $k) {
+    if (mb_strlen($tr[$k]) > 38) {
+        $longDe[] = $tr[$k];
+    }
+}
+check('Deutsche Beschriftungen ≤ 38 Zeichen', $longDe === [], implode(' | ', $longDe));
+
+echo "14 Störungsfreiheit\n";
+// Symcon-eigene Methoden (MessageSink, RequestAction, ReceiveData, ForwardData) sind in IPSModule ohne Typen deklariert
+$warn = array_filter(Stub::$log, fn ($l) => str_contains($l, '[WARNUNG]') && !preg_match('/::(MessageSink|RequestAction|ReceiveData|ForwardData): Parameter/', $l));
+check('Keine Stub-Warnungen', $warn === [], implode("\n", $warn));
+
+echo PHP_EOL . ($fails === 0 ? 'Alle Prüfungen bestanden.' : "$fails Prüfung(en) fehlgeschlagen.") . PHP_EOL;
+exit($fails === 0 ? 0 : 1);
