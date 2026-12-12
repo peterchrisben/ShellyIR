@@ -18,12 +18,12 @@
 | Assistent | Neuen Controller anlegen → kein Client-Socket-Dialog, Assistent öffnet sich, Prüfung (falsche IP / falsches Passwort), Konfigurator wird angelegt, nach „Änderungen übernehmen“ grün (Build 3) | sofort | offen |
 | Zuletzt gesendet | Test senden, Knopf in der Kachel, Senden aus der Weboberfläche des Geräts → „Zuletzt gesendet“ je genau einmal aktualisiert (Build 3) | sofort | offen |
 
+| Anlernen | Konfigurator → Neue Fernbedienung „Alte Fernbedienung“, Instanz erstellen, Tasten anlernen (kurz drücken, gehalten, bekannte Taste, nichts drücken), danach Druck auf die angelernte Taste kommt an (Build 5) | sofort | offen |
+
 ## Ideen für die nächsten Builds
 
-- Build 4: Anlern-Assistent in der Fernbedienung (Symcon-9.1-Assistent): Taste drücken → erkannt → Name → speichern (`IRDevice.StoreCode`) → nächste.
 
 - Langer Druck (aus dem Rohsignal nach dem Loslassen, Wiederholrahmen zählen) und Doppelklick als eigene Variablen.
-- Anlernen aus Symcon über das Rohsignal (Taste drücken → Name eingeben → speichern), ohne den Ablauf der Weboberfläche.
 - Option „Rohsignale empfangen“ im Controller (setzt `raw_receive` im Gerät).
 - Unbekannte Tasten am Controller als Variable (dekodierter Code).
 - Fernbedienungs-Kachel im Stil der Weboberfläche (Layout aus `function`).

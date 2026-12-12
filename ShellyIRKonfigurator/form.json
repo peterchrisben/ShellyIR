@@ -41,6 +41,35 @@
         }
       ],
       "values": []
+    },
+    {
+      "type": "PopupButton",
+      "caption": "New remote",
+      "popup": {
+        "caption": "New remote in the device",
+        "closeCaption": "Close",
+        "items": [
+          {
+            "type": "Label",
+            "caption": "Creates an empty remote in the Shelly IR Controller. Afterwards create its instance in the list above and learn the keys there with „Learn keys“."
+          },
+          {
+            "type": "ValidationTextBox",
+            "name": "NewRemoteName",
+            "caption": "Name of the remote"
+          },
+          {
+            "type": "Button",
+            "caption": "Create remote",
+            "onClick": "SIRK_AddRemote($id, $NewRemoteName);"
+          },
+          {
+            "type": "Label",
+            "name": "NewRemoteResult",
+            "caption": ""
+          }
+        ]
+      }
     }
   ]
 }

@@ -2,6 +2,13 @@
 
 ## Version 1.0
 
+### Build 5 (12.12.2026)
+
+#### Neu
+- Fernbedienung: Assistent „Tasten anlernen“ – Taste drücken, Erkanntes ansehen (Protokoll, schon gespeicherte Taste), Namen eingeben, speichern; Variable wird sofort angelegt; beliebig viele Tasten hintereinander. Bei gehaltener Taste wird nur der erste Rahmen gespeichert.
+- Konfigurator: „Neue Fernbedienung“ legt eine leere Fernbedienung im Gerät an.
+- Controller schaltet für das Anlernen die Meldung von Rohsignalen im Gerät ein, falls aus.
+
 ### Build 4 (12.12.2026)
 
 #### Geändert

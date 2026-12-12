@@ -20,7 +20,17 @@
       "Light": "Licht",
       "Media player": "Mediaplayer",
       "Heater": "Heizung",
-      "No list of remotes yet. It appears as soon as the ShellyIR Controller is connected (status green) – if not, click „Refresh“ at the top right of the list.": "Noch keine Liste der Fernbedienungen. Sie erscheint, sobald der ShellyIR Controller verbunden ist (Status grün) – sonst oben rechts an der Liste auf „Aktualisieren“ klicken."
+      "No list of remotes yet. It appears as soon as the ShellyIR Controller is connected (status green) – if not, click „Refresh“ at the top right of the list.": "Noch keine Liste der Fernbedienungen. Sie erscheint, sobald der ShellyIR Controller verbunden ist (Status grün) – sonst oben rechts an der Liste auf „Aktualisieren“ klicken.",
+      "Close": "Schließen",
+      "Create remote": "Fernbedienung anlegen",
+      "Creates an empty remote in the Shelly IR Controller. Afterwards create its instance in the list above and learn the keys there with „Learn keys“.": "Legt eine leere Fernbedienung im Shelly IR Controller an. Danach in der Liste die Instanz erstellen und dort die Tasten mit „Tasten anlernen“ anlernen.",
+      "Creating failed: %s": "Anlegen fehlgeschlagen: %s",
+      "Name of the remote": "Name der Fernbedienung",
+      "New remote": "Neue Fernbedienung",
+      "New remote in the device": "Neue Fernbedienung im Gerät",
+      "No connection to the ShellyIR Controller": "Keine Verbindung zum ShellyIR Controller",
+      "Please enter a name.": "Bitte einen Namen eingeben.",
+      "„%s“ created – create the instance in the list and learn its keys there.": "„%s“ angelegt – jetzt in der Liste die Instanz erstellen und dort die Tasten anlernen."
     }
   }
 }

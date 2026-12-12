@@ -25,7 +25,10 @@ class ShellyIRController extends IPSModule
     private const HANDSHAKE_SECONDS = 15;   // so lange wird auf die Antwort zum Verbindungsaufbau gewartet
     private const PAGES_MAX = 100;          // Schutz beim seitenweisen Lesen der Fernbedienungen (je Seite nur wenige Einträge)
     private const RX_LIMIT = 262144;
-    private const REOPEN_SECONDS = 30;      // Client Socket im Fehlerzustand höchstens so oft neu öffnen        // unvollständige Empfangsdaten darüber gelten als „aus dem Takt“
+    private const REOPEN_SECONDS = 30;      // Client Socket im Fehlerzustand höchstens so oft neu öffnen
+    private const LEARN_TIMEOUT_MAX = 30;   // Anlernen: höchstens so lange (Sekunden) auf eine Taste warten
+    private const FRAME_GAP_US = 60000;     // Pause, ab der ein Rohsignal als „nächste Wiederholung“ gilt (µs)
+    private const TIMINGS_MAX = 1024;       // mehr Werte nimmt IRDevice.StoreCode nicht an        // unvollständige Empfangsdaten darüber gelten als „aus dem Takt“
 
     public function Create()
     {
@@ -293,6 +296,12 @@ class ShellyIRController extends IPSModule
             case 'Emit':
                 $res = $this->Rpc('IRCode.Emit', ['id' => (int) $data['Code']]);
                 return json_encode(['OK' => $res['ok'], 'Message' => $res['ok'] ? '' : $this->ErrorText($res)]);
+            case 'WaitRaw':
+                return json_encode($this->WaitRaw((int) ($data['Timeout'] ?? 15)));
+            case 'StoreCode':
+                return json_encode($this->StoreCode((int) $data['Device'], (string) $data['Name'], (array) $data['Timings']));
+            case 'AddDevice':
+                return json_encode($this->AddDevice((string) $data['Name']));
         }
         return json_encode(['OK' => false, 'Message' => 'Unknown function']);
     }
@@ -433,6 +442,7 @@ class ShellyIRController extends IPSModule
             $timings = is_array($event['timings'] ?? null) ? $event['timings'] : [];
             $code = ShellyIRCodec::Describe($timings);
             $this->SendDebug('Rohsignal', count($timings) . ' Werte' . ($code !== '' ? ', ' . $code : ''), 0);
+            $this->SetBuffer('LastRaw', (string) json_encode(['t' => microtime(true), 'timings' => $timings]));
             return;
         }
         if (str_starts_with($component, 'ircode:') && $name === 'emit') {
@@ -454,6 +464,7 @@ class ShellyIRController extends IPSModule
     /** Erkannte Taste an die Fernbedienung weitergeben. */
     private function KeyReceived(int $codeID, bool $hold, float $ts): void
     {
+        $this->SetBuffer('LastKnown', $codeID . '|' . microtime(true));   // fürs Anlernen: Taste ist schon gespeichert
         $code = $this->Inventory()['codes'][(string) $codeID] ?? null;
         if ($code === null) {
             // Taste kennt der Controller noch nicht (gerade angelernt?) → Liste neu lesen
@@ -839,6 +850,105 @@ class ShellyIRController extends IPSModule
     {
         $inventory = json_decode($this->ReadAttributeString('Inventory'), true);
         return is_array($inventory) ? $inventory : [];
+    }
+
+    // ------------------------------------------------------------- Anlernen
+
+    /**
+     * Auf das nächste Rohsignal warten (läuft im Thread der anfragenden Fernbedienung, ReceiveData legt das Signal im
+     * Buffer ab). Schaltet „Rohsignale melden“ im Gerät ein, falls aus. Kennt das Gerät die Taste schon, steht sie in Known.
+     */
+    private function WaitRaw(int $timeout): array
+    {
+        $timeout = max(1, min(self::LEARN_TIMEOUT_MAX, $timeout));
+        $config = $this->Rpc('IR.GetConfig');
+        if (!$config['ok']) {
+            return ['OK' => false, 'Message' => $this->ErrorText($config)];
+        }
+        if (empty($config['result']['raw_receive'])) {
+            $set = $this->Rpc('IR.SetConfig', ['config' => ['raw_receive' => true]]);
+            if (!$set['ok']) {
+                return ['OK' => false, 'Message' => $this->ErrorText($set)];
+            }
+            $this->LogMessage($this->Translate('Raw signals switched on in the device (needed for learning keys)'), KL_NOTIFY);
+        }
+        $since = microtime(true);
+        $raw = null;
+        while (microtime(true) - $since < $timeout) {
+            $last = json_decode($this->GetBuffer('LastRaw'), true);
+            if (is_array($last) && (float) $last['t'] > $since) {
+                $raw = $last;
+                break;
+            }
+            $this->Pause(100);
+        }
+        if ($raw === null) {
+            return ['OK' => false, 'Message' => $this->Translate('No signal received.')];
+        }
+        $this->Pause(400);   // erkennt das Gerät die Taste, meldet es sie gleich nach dem Rohsignal
+        $known = null;
+        [$code, $t] = array_pad(explode('|', $this->GetBuffer('LastKnown')), 2, '0');
+        if ((float) $t >= (float) $raw['t'] - 0.5 && isset($this->Inventory()['codes'][$code])) {
+            $c = $this->Inventory()['codes'][$code];
+            $known = ['Code' => (int) $code, 'Name' => $c['name'], 'Device' => $c['device'],
+                'Remote' => (string) ($this->Inventory()['devices'][(string) $c['device']]['name'] ?? '')];
+        }
+        $timings = self::FirstFrame($raw['timings']);
+        return ['OK' => true, 'Timings' => $timings, 'Protocol' => ShellyIRCodec::Describe($timings), 'Known' => $known];
+    }
+
+    /**
+     * Beim Gedrückthalten enthält das Rohsignal viele Wiederholungen – gespeichert wird nur der erste Rahmen samt
+     * kurzem Wiederholrahmen (wie das Gerät selbst anlernt). Am Ende muss ein Puls stehen, keine Pause.
+     */
+    private static function FirstFrame(array $timings): array
+    {
+        $out = [];
+        foreach ($timings as $value) {
+            $value = (int) $value;
+            if ($value < 0 && -$value >= self::FRAME_GAP_US) {
+                break;
+            }
+            $out[] = $value;
+            if (count($out) >= self::TIMINGS_MAX) {
+                break;
+            }
+        }
+        while (count($out) > 0 && end($out) < 0) {
+            array_pop($out);
+        }
+        return $out;
+    }
+
+    private function StoreCode(int $device, string $name, array $timings): array
+    {
+        $res = $this->Rpc('IRDevice.StoreCode', ['id' => $device, 'name' => $name, 'timings' => array_map('intval', $timings), 'freq' => 38000], 10);
+        if (!$res['ok']) {
+            return ['OK' => false, 'Message' => $this->ErrorText($res)];
+        }
+        $this->LoadInventory();
+        foreach ($this->Inventory()['codes'] ?? [] as $code => $c) {
+            if ((int) $c['device'] === $device && $c['name'] === $name) {
+                return ['OK' => true, 'Code' => (int) $code];
+            }
+        }
+        return ['OK' => true, 'Code' => 0];
+    }
+
+    private function AddDevice(string $name): array
+    {
+        $res = $this->Rpc('IR.AddDevice', ['config' => ['name' => $name]], 10);
+        if (!$res['ok']) {
+            return ['OK' => false, 'Message' => $this->ErrorText($res)];
+        }
+        $this->LoadInventory();
+        return ['OK' => true, 'Device' => (int) ($res['result']['id'] ?? 0)];
+    }
+
+    /** Warten (im Test ersetzbar). */
+    protected function Pause(int $milliseconds): void
+    {
+        IPS_Sleep($milliseconds);
     }
 
     // ------------------------------------------------------------- HTTP-RPC

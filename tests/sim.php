@@ -60,6 +60,9 @@ final class FakeShelly
 
     /** HTTP POST /rpc wie das Gerät (je Seite 4 Komponenten, Digest-Anmeldung wenn Passwort gesetzt) */
     public static array $offline = ['10.0.0.99'];
+    public static bool $rawReceive = true;
+    public static $onPause = null;   // fn (int $controller) – „drückt eine Taste“, während der Controller wartet
+    public static array $stored = [];
     public static array $notIr = ['192.168.2.60'];
 
     public static function Http(string $url, string $body, array $headers): array
@@ -84,7 +87,33 @@ final class FakeShelly
         }
         switch ($req['method']) {
             case 'IR.GetConfig':
-                return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"result":{"raw_receive":true}}'];
+                return ['code' => 200, 'auth' => '', 'body' => json_encode(['id' => 1, 'result' => ['raw_receive' => self::$rawReceive]])];
+            case 'IR.SetConfig':
+                self::$rawReceive = (bool) $req['params']['config']['raw_receive'];
+                return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"result":{"restart_required":false}}'];
+            case 'IRDevice.StoreCode':
+                $max = 199;
+                foreach (self::$components as $comp) {
+                    if (str_starts_with($comp['key'], 'ircode:')) {
+                        $max = max($max, (int) substr($comp['key'], 7));
+                    }
+                }
+                $p = $req['params'];
+                self::$stored[] = $p;
+                // ircode vor den irdevice-Einträgen einsortieren (wie das Gerät)
+                $new = ['key' => 'ircode:' . ($max + 1), 'config' => ['id' => $max + 1, 'name' => $p['name'], 'function' => null, 'device_id' => $p['id'], 'freq' => $p['freq'], 'timings' => $p['timings']]];
+                $pos = count(array_filter(self::$components, fn ($c) => str_starts_with($c['key'], 'ircode:')));
+                array_splice(self::$components, $pos, 0, [$new]);
+                return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"result":null}'];
+            case 'IR.AddDevice':
+                $max = 199;
+                foreach (self::$components as $comp) {
+                    if (str_starts_with($comp['key'], 'irdevice:')) {
+                        $max = max($max, (int) substr($comp['key'], 9));
+                    }
+                }
+                self::$components[] = ['key' => 'irdevice:' . ($max + 1), 'config' => ['id' => $max + 1, 'name' => $req['params']['config']['name'], 'type' => null, 'model' => null]];
+                return ['code' => 200, 'auth' => '', 'body' => json_encode(['id' => 1, 'result' => ['id' => $max + 1]])];
             case 'Shelly.GetComponents':
                 $offset = (int) ($req['params']['offset'] ?? 0);
                 $page = array_slice(self::$components, $offset, 4);
@@ -137,6 +166,17 @@ class TestController extends ShellyIRController
     protected function HttpPost(string $url, string $body, array $headers, int $timeout): array
     {
         return FakeShelly::Http($url, $body, $headers);
+    }
+
+    protected function Pause(int $milliseconds): void
+    {
+        if (FakeShelly::$onPause !== null) {
+            $press = FakeShelly::$onPause;
+            FakeShelly::$onPause = null;
+            $press($this->InstanceID);
+            return;
+        }
+        usleep($milliseconds * 1000);
     }
 }
 
@@ -531,6 +571,60 @@ $GLOBALS['stub_parent_active'][$ctl5] = true;
 Stub::FireTimer($ctl5, 'Connect');
 check('Verbunden: Handshake', str_starts_with(sentFrames($ctl5)[0]['handshake'] ?? '', 'GET /rpc'));
 
+echo "12d Anlern-Assistent\n";
+// gehaltene Taste: drei Rahmen, getrennt durch lange Pausen → nur der erste wird gespeichert
+$frame = [9000, -4500];
+for ($i = 0; $i < 32; $i++) {
+    $frame[] = 560;
+    $frame[] = ($i >= 16 && $i < 20) ? -1690 : -560;
+}
+$frame[] = 560;
+$held = array_merge($frame, [-96000], $frame, [-96000], $frame);
+$pressRaw = fn (array $t, string $extra = '') => function (int $c) use ($t, $extra) {
+    feed($c, FakeShelly::Frame('{"method":"NotifyEvent","params":{"events":[{"component":"ir","id":-1,"event":"raw_receive","ts":1,"timings":' . json_encode($t) . '}]}}'));
+    if ($extra !== '') {
+        feed($c, FakeShelly::Frame($extra));
+    }
+};
+FakeShelly::$rawReceive = false;
+FakeShelly::$onPause = $pressRaw($held);
+$logBefore = count(Stub::$log);
+$err = SIRF_WizardListen($remote);
+check('Taste empfangen', $err === '', $err);
+check('Rohsignale im Gerät eingeschaltet (mit Meldung)', FakeShelly::$rawReceive === true && str_contains(implode("\n", array_slice(Stub::$log, $logBefore)), '[NOTIFY]'));
+$items = json_decode(SIRF_WizardLearnedItems($remote), true);
+$texts = implode(' | ', array_filter(array_column($items, 'caption')));
+check('Seite „Name“: erkannt + Namensfeld', str_contains($texts, 'NEC') && in_array('WizardKeyName', array_column($items, 'name'), true), $texts);
+check('Name schon vorhanden → Meldung', SIRF_WizardStore($remote, 'power') !== '');
+check('Leerer Name → Meldung', SIRF_WizardStore($remote, '  ') !== '');
+$err = SIRF_WizardStore($remote, 'Szene Kino');
+check('Gespeichert', $err === '', $err);
+$st = end(FakeShelly::$stored);
+check('Nur erster Rahmen gespeichert (67 Werte, endet mit Puls)', count($st['timings']) === 67 && end($st['timings']) === 560 && $st['id'] === 201 && $st['freq'] === 38000, (string) count($st['timings']));
+$v = null;
+foreach (Stub::$objects as $oid => $o) {
+    if ($o['type'] === 'variable' && $o['parent'] === $remote && $o['name'] === 'Szene Kino') {
+        $v = $o;
+    }
+}
+check('Variable sofort angelegt', $v !== null);
+$items = json_decode(SIRF_WizardStoredItems($remote), true);
+check('Seite „Gespeichert“ mit Auswahl', str_contains($items[0]['caption'], 'Szene Kino') && $items[1]['name'] === 'WizardAgain' && $items[1]['value'] === 'next');
+// bekannte Taste
+FakeShelly::$onPause = $pressRaw(FakeShelly::WaipuPower(), '{"method":"NotifyEvent","params":{"events":[{"component":"ircode:235","id":235,"event":"receive","hold":false,"ts":2}]}}');
+SIRF_WizardListen($remote);
+$texts = implode(' | ', array_filter(array_column(json_decode(SIRF_WizardLearnedItems($remote), true), 'caption')));
+check('Bekannte Taste wird genannt', str_contains($texts, '„Power“') && str_contains($texts, 'Waipu TV remote'), $texts);
+// keine Taste
+$t0 = microtime(true);
+$answer = json_decode(Stub::$instances[$ctl]->ForwardData(json_encode(['Function' => 'WaitRaw', 'Timeout' => 1])), true);
+check('Keine Taste → nach Wartezeit Meldung', $answer['OK'] === false && microtime(true) - $t0 >= 0.9);
+// neue Fernbedienung im Konfigurator
+check('Neue Fernbedienung anlegen', SIRK_AddRemote($cfg, 'Alte Fernbedienung') === true);
+$inv = json_decode(Stub::$instances[$ctl]->ForwardData(json_encode(['Function' => 'GetInventory'])), true)['Inventory'];
+check('Neue Fernbedienung im Gerät und in der Liste', in_array('Alte Fernbedienung', array_column($inv['devices'], 'name'), true));
+check('Leerer Name abgelehnt', SIRK_AddRemote($cfg, ' ') === false);
+
 echo "12c Einrichtungsassistent\n";
 $new = Stub::CreateInstance('TestController', []);
 $form = json_decode(Stub::Call($new, 'GetConfigurationForm'), true);
@@ -555,7 +649,7 @@ SIR_WizardRevert($new);
 check('Zurück: gespeicherte Werte', Stub::$instances[$new]->__formFields()['Host']['value'] === '');
 $items = json_decode(SIR_WizardSummary($new, '192.168.2.52', 'geheim'), true);
 $texts = implode(' | ', array_column($items, 'caption'));
-check('Zusammenfassung: Gerät und Fernbedienungen', str_contains($texts, 'shellyirctrlg4-98c37711cfe8') && preg_match('/2 (Fernbedienungen|remotes), \d+ (Tasten|keys): LG AKB76043102, Waipu TV remote/', $texts) === 1, $texts);
+check('Zusammenfassung: Gerät und Fernbedienungen', str_contains($texts, 'shellyirctrlg4-98c37711cfe8') && preg_match('/\d+ (Fernbedienungen|remotes), \d+ (Tasten|keys): LG AKB76043102, Waipu TV remote/', $texts) === 1, $texts);
 $box = array_values(array_filter($items, fn ($i) => ($i['name'] ?? '') === 'WizardConfigurator'))[0];
 check('Haken „Konfigurator anlegen“ an', $box['value'] === true);
 FakeShelly::$password = '';

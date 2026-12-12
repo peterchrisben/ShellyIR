@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 4)
+Aktuelle Version: 1.0 (Build 5)
 
 ## Voraussetzungen
 
@@ -45,6 +45,18 @@ Gut zu wissen (Verhalten des Geräts, Firmware 2.2.2-ir):
 - Schnell hintereinander gedrückte Tasten (ab ca. 0,4 s Abstand) kommen einzeln an.
 - Tasten, die nicht im Gerät gespeichert sind, erkennt das Gerät nicht. Viele moderne Fernbedienungen (z. B. von Streaming-Sticks) senden die meisten Tasten per Bluetooth – die sieht der IR Controller nicht.
 
+## Tasten anlernen
+
+In der Fernbedienung öffnet **„Tasten anlernen“** einen Assistenten:
+
+1. Fernbedienung auf den Shelly richten, **„Weiter“** klicken und innerhalb von 15 Sekunden die Taste kurz drücken.
+2. Der Assistent zeigt, was er empfangen hat (z. B. „NEC 00BF / 12“). Ist die Taste schon in einer Fernbedienung gespeichert, sagt er es. Namen eingeben → **„Weiter“** speichert die Taste im Gerät, die Variable wird sofort angelegt.
+3. „Nächste Taste anlernen“ oder „Fertig“.
+
+Hält man die Taste gedrückt, wird nur der erste Teil des Signals gespeichert – so wie beim Anlernen in der Weboberfläche. Für das Anlernen schaltet der Controller im Gerät die Meldung von Rohsignalen ein, falls sie aus ist (steht dann im Meldungsfenster).
+
+Eine **neue, leere Fernbedienung** (z. B. für eine alte Fernbedienung, die als Szenen-Fernbedienung dienen soll) legt der Konfigurator mit **„Neue Fernbedienung“** an. Danach in der Liste die Instanz erstellen und dort die Tasten anlernen.
+
 ## Tasten senden
 
 - In der Fernbedienung **„Senden erlauben“** anhaken: Jede Tasten-Variable wird zum Knopf „Senden“ (auch in der Visualisierung). Ohne Haken zeigen die Variablen nur „gedrückt“.
@@ -65,6 +77,9 @@ SIR_SendCode(23456 /* Controller */, 235);          // Taste nach ID im Gerät
 | `SIR_SendCode(int $ControllerID, int $CodeID): bool` | Gespeicherte Taste senden (ID im Gerät) |
 | `SIRF_SendKey(int $FernbedienungID, string $Name): bool` | Taste nach Namen senden (unabhängig von „Senden erlauben“) |
 | `SIRF_Refresh(int $FernbedienungID): bool` | Tasten neu aus dem Gerät lesen und Variablen anpassen |
+| `SIRK_AddRemote(int $KonfiguratorID, string $Name): bool` | Neue, leere Fernbedienung im Gerät anlegen |
+
+Die Funktionen `SIR_Wizard…` und `SIRF_Wizard…` gehören zu den Assistenten und sind nicht für eigene Skripte gedacht.
 
 ## Änderungen im Gerät
 
@@ -74,7 +89,7 @@ Lernst du im Gerät neue Tasten an, benennst sie um oder löschst sie, liest der
 
 - **Status „Keine Verbindung zum Gerät“:** IP-Adresse prüfen, Gerät erreichbar? Der Client Socket unter dem Controller muss grün sein.
 - **„Gerät ist passwortgeschützt – Passwort fehlt“ / „Passwort falsch“:** Passwort wie in der Weboberfläche des Geräts eintragen (Benutzer ist immer „admin“).
-- **Taste kommt nicht an:** Debug-Fenster des Controllers öffnen und drücken. „Rohsignal“ ohne „Taste“ heißt: Das Gerät empfängt das Signal, kennt die Taste aber nicht – in der Weboberfläche anlernen.
+- **Taste kommt nicht an:** Debug-Fenster des Controllers öffnen und drücken. „Rohsignal“ ohne „Taste“ heißt: Das Gerät empfängt das Signal, kennt die Taste aber nicht – mit „Tasten anlernen“ in der Fernbedienung anlernen.
 - Die unterste Zeile jedes Formulars zeigt die installierte Version.
 
 ## Lizenz und Hinweise

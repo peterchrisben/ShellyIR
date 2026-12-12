@@ -17,7 +17,8 @@ class ShellyIRFernbedienung extends IPSModule
     private const STATUS_NOT_IN_DEVICE = 201;
     private const KEY_PREFIX = 'Key';
     private const POSITION_FIRST_KEY = 10;
-    private const SENT_ECHO_SECONDS = 3;   // so lange gilt die Meldung „gesendet“ des Geräts als Echo des eigenen Sendens
+    private const SENT_ECHO_SECONDS = 3;
+    private const LEARN_SECONDS = 15;      // Anlernen: so lange wird nach „Weiter“ auf die Taste gewartet   // so lange gilt die Meldung „gesendet“ des Geräts als Echo des eigenen Sendens
 
     public function Create()
     {
@@ -164,6 +165,97 @@ class ShellyIRFernbedienung extends IPSModule
         $ok = $this->LoadRemote(true);
         $this->UpdateVariables();
         return $ok;
+    }
+
+    // ------------------------------------------------- Anlern-Assistent
+    // Die Skripte des Assistenten (Symcon 9.1) laufen außerhalb des Moduls und rufen diese Funktionen auf.
+
+    /** Seite „Taste drücken“: bis zu 15 s auf ein Signal warten. Leer = erkannt, sonst Meldung für den Assistenten. */
+    public function WizardListen(): string
+    {
+        if ($this->ReadPropertyInteger('RemoteID') === 0) {
+            return $this->Translate('Please create this instance with the ShellyIR Konfigurator.');
+        }
+        if (!$this->HasActiveParent()) {
+            return $this->Translate('No connection to the ShellyIR Controller');
+        }
+        $answer = json_decode((string) $this->SendDataToParent(json_encode([
+            'DataID'   => ShellyIRGuid::TO_CONTROLLER,
+            'Function' => 'WaitRaw',
+            'Timeout'  => self::LEARN_SECONDS
+        ])), true);
+        if (($answer['OK'] ?? false) !== true) {
+            $message = (string) ($answer['Message'] ?? '');
+            return $this->T('%s Press „Next“ again and then the key within %d seconds.', $message, self::LEARN_SECONDS);
+        }
+        $this->SetBuffer('Learned', (string) json_encode($answer));
+        $this->SendDebug('Anlernen', 'Signal: ' . count($answer['Timings']) . ' Werte, ' . ($answer['Protocol'] ?: 'unbekanntes Protokoll'), 0);
+        return '';
+    }
+
+    /** Seite „Name“: was erkannt wurde und das Namensfeld (als JSON-Liste von Formularfeldern). */
+    public function WizardLearnedItems(): string
+    {
+        $learned = json_decode($this->GetBuffer('Learned'), true);
+        $items = [];
+        if (!is_array($learned)) {
+            $items[] = ['type' => 'Label', 'caption' => $this->Translate('No signal received.')];
+            return (string) json_encode($items);
+        }
+        $items[] = ['type' => 'Label', 'caption' => (string) $learned['Protocol'] !== ''
+            ? $this->T('Received: %s', $learned['Protocol'])
+            : $this->T('Received: signal with %d values (protocol not recognised – it is stored as it is).', count($learned['Timings']))];
+        if (is_array($learned['Known'] ?? null)) {
+            $items[] = ['type' => 'Label', 'caption' => $this->T('This key is already stored as „%s“ (remote %s). You can store it here under its own name anyway.', $learned['Known']['Name'], $learned['Known']['Remote'])];
+        }
+        $items[] = ['type' => 'ValidationTextBox', 'name' => 'WizardKeyName', 'caption' => $this->Translate('Name of the key'), 'value' => ''];
+        return (string) json_encode($items);
+    }
+
+    /** Seite „Name“ bestätigt: Taste im Gerät speichern. Leer = gespeichert, sonst Meldung für den Assistenten. */
+    public function WizardStore(string $Name): string
+    {
+        $name = trim($Name);
+        if ($name === '') {
+            return $this->Translate('Please enter a name for the key.');
+        }
+        foreach ($this->Remote()['keys'] ?? [] as $key) {
+            if (strcasecmp((string) $key['name'], $name) === 0) {
+                return $this->T('A key „%s“ already exists on this remote.', $name);
+            }
+        }
+        $learned = json_decode($this->GetBuffer('Learned'), true);
+        if (!is_array($learned)) {
+            return $this->Translate('No signal received.');
+        }
+        $answer = json_decode((string) $this->SendDataToParent(json_encode([
+            'DataID'   => ShellyIRGuid::TO_CONTROLLER,
+            'Function' => 'StoreCode',
+            'Device'   => $this->ReadPropertyInteger('RemoteID'),
+            'Name'     => $name,
+            'Timings'  => $learned['Timings']
+        ])), true);
+        if (($answer['OK'] ?? false) !== true) {
+            return $this->T('Storing failed: %s', (string) ($answer['Message'] ?? ''));
+        }
+        $this->SetBuffer('Learned', '');
+        $this->SetBuffer('Stored', $name);
+        $this->SendDebug('Anlernen', 'Gespeichert: ' . $name . ' (' . (int) ($answer['Code'] ?? 0) . ')', 0);
+        $this->LoadRemote();
+        $this->UpdateVariables();
+        return '';
+    }
+
+    /** Seite „Gespeichert“: Bestätigung und Auswahl „nächste Taste / fertig“. */
+    public function WizardStoredItems(): string
+    {
+        return (string) json_encode([
+            ['type' => 'Label', 'caption' => $this->T('„%s“ is stored in the device – the variable is created.', $this->GetBuffer('Stored'))],
+            ['type' => 'Select', 'name' => 'WizardAgain', 'caption' => $this->Translate('Next'), 'value' => 'next', 'options' => [
+                ['caption' => $this->Translate('Learn the next key'), 'value' => 'next'],
+                ['caption' => $this->Translate('Done'), 'value' => 'done']
+            ]]
+        ]);
     }
 
     // ------------------------------------------------------------- Empfang

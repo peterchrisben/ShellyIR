@@ -57,6 +57,32 @@ class ShellyIRKonfigurator extends IPSModule
         return json_encode(ShellyIRVersion::Append($form));
     }
 
+    /** Neue, leere Fernbedienung im Gerät anlegen (danach Tasten in der Fernbedienung über „Tasten anlernen“). */
+    public function AddRemote(string $Name): bool
+    {
+        $name = trim($Name);
+        if ($name === '') {
+            $this->UpdateFormField('NewRemoteResult', 'caption', $this->Translate('Please enter a name.'));
+            return false;
+        }
+        if (!$this->HasActiveParent()) {
+            $this->UpdateFormField('NewRemoteResult', 'caption', $this->Translate('No connection to the ShellyIR Controller'));
+            return false;
+        }
+        $answer = json_decode((string) $this->SendDataToParent(json_encode([
+            'DataID'   => ShellyIRGuid::TO_CONTROLLER,
+            'Function' => 'AddDevice',
+            'Name'     => $name
+        ])), true);
+        if (($answer['OK'] ?? false) !== true) {
+            $this->UpdateFormField('NewRemoteResult', 'caption', $this->T('Creating failed: %s', (string) ($answer['Message'] ?? '')));
+            return false;
+        }
+        $this->UpdateFormField('NewRemoteResult', 'caption', $this->T('„%s“ created – create the instance in the list and learn its keys there.', $name));
+        $this->ReloadForm();
+        return true;
+    }
+
     private function Rows(array $devices, array $codes): array
     {
         $count = [];

@@ -53,7 +53,9 @@
       "With „Next“ the connection is checked right away.": "Mit „Weiter“ wird die Verbindung gleich geprüft.",
       "You can start this assistant again at any time with „Start setup“.": "Mit „Einrichtung starten“ kannst du diesen Assistenten jederzeit wieder öffnen.",
       "You need the IP address of the device (web interface of the device or your router) and – if one is set – the password of the device.": "Du brauchst die IP-Adresse des Geräts (steht in der Weboberfläche des Geräts oder im Router) und – falls gesetzt – das Passwort des Geräts.",
-      "Cancel": "Abbrechen"
+      "Cancel": "Abbrechen",
+      "No signal received.": "Kein Signal empfangen.",
+      "Raw signals switched on in the device (needed for learning keys)": "Rohsignale im Gerät eingeschaltet (nötig zum Anlernen von Tasten)"
     }
   }
 }

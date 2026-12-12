@@ -1,8 +1,19 @@
 {
   "elements": [
-    { "type": "Label", "name": "Overview", "caption": "" },
-    { "type": "CheckBox", "name": "AllowSend", "caption": "Allow sending (key variables become buttons)" },
-    { "type": "Label", "caption": "Every press on the real remote updates the variable of the key (also when the same key comes several times). Use an event „on variable update“ to start your own actions." },
+    {
+      "type": "Label",
+      "name": "Overview",
+      "caption": ""
+    },
+    {
+      "type": "CheckBox",
+      "name": "AllowSend",
+      "caption": "Allow sending (key variables become buttons)"
+    },
+    {
+      "type": "Label",
+      "caption": "Every press on the real remote updates the variable of the key (also when the same key comes several times). Use an event „on variable update“ to start your own actions."
+    },
     {
       "type": "ExpansionPanel",
       "caption": "Keys with variable",
@@ -16,20 +27,56 @@
           "delete": false,
           "loadValuesFromConfiguration": false,
           "columns": [
-            { "caption": "Variable", "name": "Show", "width": "90px", "edit": { "type": "CheckBox" } },
-            { "caption": "Key", "name": "Name", "width": "auto" },
-            { "caption": "Function", "name": "Function", "width": "140px" },
-            { "caption": "Code", "name": "Protocol", "width": "150px" },
-            { "caption": "ID", "name": "Code", "width": "60px", "save": true },
-            { "caption": "Archive", "name": "Archive", "width": "170px" }
+            {
+              "caption": "Variable",
+              "name": "Show",
+              "width": "90px",
+              "edit": {
+                "type": "CheckBox"
+              }
+            },
+            {
+              "caption": "Key",
+              "name": "Name",
+              "width": "auto"
+            },
+            {
+              "caption": "Function",
+              "name": "Function",
+              "width": "140px"
+            },
+            {
+              "caption": "Code",
+              "name": "Protocol",
+              "width": "150px"
+            },
+            {
+              "caption": "ID",
+              "name": "Code",
+              "width": "60px",
+              "save": true
+            },
+            {
+              "caption": "Archive",
+              "name": "Archive",
+              "width": "170px"
+            }
           ],
           "values": []
         },
         {
           "type": "RowLayout",
           "items": [
-            { "type": "Button", "caption": "Check all", "onClick": "IPS_RequestAction($id, 'SelectAll', true);" },
-            { "type": "Button", "caption": "Uncheck all", "onClick": "IPS_RequestAction($id, 'SelectAll', false);" }
+            {
+              "type": "Button",
+              "caption": "Check all",
+              "onClick": "IPS_RequestAction($id, 'SelectAll', true);"
+            },
+            {
+              "type": "Button",
+              "caption": "Uncheck all",
+              "onClick": "IPS_RequestAction($id, 'SelectAll', false);"
+            }
           ]
         }
       ]
@@ -37,16 +84,78 @@
   ],
   "actions": [
     {
+      "type": "PopupButton",
+      "name": "LearnWizard",
+      "caption": "Learn keys",
+      "popup": {
+        "caption": "Learn keys",
+        "closeCaption": "Close",
+        "pages": [
+          {
+            "name": "press",
+            "caption": "Press key",
+            "items": [
+              {
+                "type": "Label",
+                "caption": "Point the remote at the Shelly IR Controller."
+              },
+              {
+                "type": "Label",
+                "caption": "Click „Next“ and then press the key on the remote within 15 seconds – briefly, do not hold it."
+              }
+            ],
+            "validate": "return SIRF_WizardListen($id);",
+            "nextPage": "name"
+          },
+          {
+            "name": "name",
+            "caption": "Name",
+            "items": "return json_decode(SIRF_WizardLearnedItems($id), true);",
+            "validate": "return SIRF_WizardStore($id, $WizardKeyName);",
+            "nextPage": "stored"
+          },
+          {
+            "name": "stored",
+            "caption": "Stored",
+            "items": "return json_decode(SIRF_WizardStoredItems($id), true);",
+            "nextPage": "return $WizardAgain == 'next' ? 'press' : -1;"
+          }
+        ]
+      }
+    },
+    {
       "type": "RowLayout",
       "items": [
-        { "type": "Select", "name": "TestKey", "caption": "Key", "width": "260px", "options": [] },
-        { "type": "Button", "caption": "Send test", "onClick": "IPS_RequestAction($id, 'TestSend', $TestKey);" }
+        {
+          "type": "Select",
+          "name": "TestKey",
+          "caption": "Key",
+          "width": "260px",
+          "options": []
+        },
+        {
+          "type": "Button",
+          "caption": "Send test",
+          "onClick": "IPS_RequestAction($id, 'TestSend', $TestKey);"
+        }
       ]
     },
-    { "type": "Label", "name": "TestResult", "caption": "" },
-    { "type": "Button", "caption": "Read keys from the device again", "onClick": "SIRF_Refresh($id);" }
+    {
+      "type": "Label",
+      "name": "TestResult",
+      "caption": ""
+    },
+    {
+      "type": "Button",
+      "caption": "Read keys from the device again",
+      "onClick": "SIRF_Refresh($id);"
+    }
   ],
   "status": [
-    { "code": 201, "icon": "error", "caption": "Remote is no longer stored in the device" }
+    {
+      "code": 201,
+      "icon": "error",
+      "caption": "Remote is no longer stored in the device"
+    }
   ]
 }
