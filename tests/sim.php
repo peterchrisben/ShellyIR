@@ -908,6 +908,9 @@ foreach ($sw['pages'] as $pg) {
 }
 check('Makro-Assistent: Skripte nutzen nur Felder der eigenen Seite', $foreign === [], implode(', ', $foreign));
 check('Makro-Assistent: „Fertig“, „Weiter“ fügt weiteren Schritt an', $sw['closeCaption'] === 'Done' && end($sw['pages'])['nextPage'] === 'kind');
+check('„Schritt hinzufügen“ oben bei der Liste, Assistent als Fenster', end($mf['elements'])['type'] === 'Button' && formItem($mf['actions'], 'StepWizard')['type'] === 'PopupAlert');
+IPS_RequestAction($m, 'OpenStepWizard', 0);
+check('Knopf öffnet den Assistenten', Stub::$instances[$m]->__formFields()['StepWizard']['visible'] === true);
 $items = json_decode(SIRM_WizardStepKindItems($m), true);
 check('Seite „Art“: IR/Variable/Skript, Stelle „Am Ende“', array_column($items[0]['options'], 'value') === ['ir', 'variable', 'script'] && count($items[1]['options']) === 1);
 check('Seite „Art“: ungültig → Meldung', SIRM_WizardStepKind($m, 'x', -1) !== '');

@@ -22,12 +22,12 @@
         {
           "caption": "Name",
           "name": "name",
-          "width": "auto"
+          "width": "350px"
         },
         {
           "caption": "Type",
           "name": "type",
-          "width": "220px"
+          "width": "auto"
         },
         {
           "caption": "Keys/steps",

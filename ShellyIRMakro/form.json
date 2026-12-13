@@ -137,9 +137,84 @@
       "onChangeOrder": "SIRM_StepsReordered($id);",
       "form": "return json_decode(SIRM_StepEditForm($id, json_encode($Steps)), true);",
       "onEdit": "SIRM_StepEdited($id, json_encode($Steps));"
+    },
+    {
+      "type": "Button",
+      "caption": "Add step",
+      "onClick": "IPS_RequestAction($id, 'OpenStepWizard', 0);"
     }
   ],
   "actions": [
+    {
+      "type": "PopupAlert",
+      "name": "StepWizard",
+      "visible": false,
+      "popup": {
+        "caption": "Add step",
+        "closeCaption": "Done",
+        "pages": [
+          {
+            "name": "kind",
+            "caption": "What should happen?",
+            "items": "return json_decode(SIRM_WizardStepKindItems($id), true);",
+            "validate": "return SIRM_WizardStepKind($id, $StepKind ?? '', (int) ($StepPosition ?? -1));",
+            "nextPage": "return $StepKind ?? 'ir';"
+          },
+          {
+            "name": "ir",
+            "caption": "IR key",
+            "items": "return json_decode(SIRM_WizardStepIrItems($id), true);",
+            "validate": "return SIRM_WizardStepSaveIr($id, (string) ($StepKey ?? ''));",
+            "nextPage": "done"
+          },
+          {
+            "name": "variable",
+            "caption": "Variable",
+            "items": "return json_decode(SIRM_WizardStepVariableItems($id), true);",
+            "validate": "return SIRM_WizardStepCheckVariable($id, $StepVariable ?? 0);",
+            "nextPage": "how"
+          },
+          {
+            "name": "how",
+            "caption": "Action",
+            "items": "return json_decode(SIRM_WizardStepHowItems($id), true);",
+            "validate": "return SIRM_WizardStepSaveVariable($id, $StepMode ?? '', $StepValue ?? 0, $StepMin ?? 0, $StepMax ?? 0, $StepText ?? '');",
+            "nextPage": "done"
+          },
+          {
+            "name": "script",
+            "caption": "Script",
+            "items": "return json_decode(SIRM_WizardStepScriptItems($id), true);",
+            "validate": "return SIRM_WizardStepSaveScript($id, $StepScript ?? 0);",
+            "nextPage": "done"
+          },
+          {
+            "name": "done",
+            "caption": "Saved",
+            "items": "return json_decode(SIRM_WizardStepDoneItems($id), true);",
+            "nextPage": "kind"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Label",
+      "caption": "Test"
+    },
+    {
+      "type": "RowLayout",
+      "items": [
+        {
+          "type": "Button",
+          "caption": "Run now",
+          "onClick": "IPS_RequestAction($id, 'Run', 1);"
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "caption": "„Run now“ runs the saved steps – apply changes first."
+    },
     {
       "type": "RowLayout",
       "name": "NameRow",
@@ -161,72 +236,6 @@
       "type": "Label",
       "name": "NameResult",
       "caption": ""
-    },
-    {
-      "type": "RowLayout",
-      "items": [
-        {
-          "type": "PopupButton",
-          "name": "StepWizard",
-          "caption": "Add step",
-          "popup": {
-            "caption": "Add step",
-            "closeCaption": "Done",
-            "pages": [
-              {
-                "name": "kind",
-                "caption": "What should happen?",
-                "items": "return json_decode(SIRM_WizardStepKindItems($id), true);",
-                "validate": "return SIRM_WizardStepKind($id, $StepKind ?? '', (int) ($StepPosition ?? -1));",
-                "nextPage": "return $StepKind ?? 'ir';"
-              },
-              {
-                "name": "ir",
-                "caption": "IR key",
-                "items": "return json_decode(SIRM_WizardStepIrItems($id), true);",
-                "validate": "return SIRM_WizardStepSaveIr($id, (string) ($StepKey ?? ''));",
-                "nextPage": "done"
-              },
-              {
-                "name": "variable",
-                "caption": "Variable",
-                "items": "return json_decode(SIRM_WizardStepVariableItems($id), true);",
-                "validate": "return SIRM_WizardStepCheckVariable($id, $StepVariable ?? 0);",
-                "nextPage": "how"
-              },
-              {
-                "name": "how",
-                "caption": "Action",
-                "items": "return json_decode(SIRM_WizardStepHowItems($id), true);",
-                "validate": "return SIRM_WizardStepSaveVariable($id, $StepMode ?? '', $StepValue ?? 0, $StepMin ?? 0, $StepMax ?? 0, $StepText ?? '');",
-                "nextPage": "done"
-              },
-              {
-                "name": "script",
-                "caption": "Script",
-                "items": "return json_decode(SIRM_WizardStepScriptItems($id), true);",
-                "validate": "return SIRM_WizardStepSaveScript($id, $StepScript ?? 0);",
-                "nextPage": "done"
-              },
-              {
-                "name": "done",
-                "caption": "Saved",
-                "items": "return json_decode(SIRM_WizardStepDoneItems($id), true);",
-                "nextPage": "kind"
-              }
-            ]
-          }
-        },
-        {
-          "type": "Button",
-          "caption": "Run now",
-          "onClick": "IPS_RequestAction($id, 'Run', 1);"
-        }
-      ]
-    },
-    {
-      "type": "Label",
-      "caption": "„Run now“ runs the saved steps – apply changes first."
     }
   ]
 }

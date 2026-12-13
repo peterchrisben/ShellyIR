@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 20)
+Aktuelle Version: 1.0 (Build 21)
 
 ## Voraussetzungen
 
@@ -79,7 +79,7 @@ Alle Verknüpfungen stehen in der Liste **„Verknüpfungen“** – mit Name un
 Ein Makro führt mehrere Schritte nacheinander aus, z. B. „Kino“: Licht auf 20 %, Rollo runter, TV an, 3 s warten, HDMI 2, Soundbar an. Eine Taste der Fernbedienung löst genau eine Sache aus – für Abläufe gibt es das Makro.
 
 - **Anlegen:** im Konfigurator **„Neues Makro“** – das Makro entsteht neben dem Konfigurator im Objektbaum (oder wie jede Instanz über „Instanz hinzufügen“ → „ShellyIR Makro“). Jedes Makro ist eine eigene Instanz mit den Variablen „Ausführen“ und „Status“; der Konfigurator listet alle Makros mit der Anzahl ihrer Schritte.
-- **Schritte:** im Makro **„Schritt hinzufügen“**. Der Assistent fragt, was der Schritt tun soll und an welcher Stelle er eingefügt wird:
+- **Schritte:** im Makro **„Schritt hinzufügen“** (unter der Liste der Schritte). Der Assistent fragt, was der Schritt tun soll und an welcher Stelle er eingefügt wird:
   - **IR-Taste senden** – jede Taste jeder ShellyIR-Fernbedienung, auch von verschiedenen Shelly IR Controllern
   - **Variable ändern** – wie bei den Verknüpfungen (umschalten, ein/aus, Wert setzen, schrittweise hoch/runter, Text)
   - **Skript starten** – das Skript bekommt `MACRO` (Name) und `INSTANCE` in `$_IPS`

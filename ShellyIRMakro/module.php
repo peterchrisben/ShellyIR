@@ -72,6 +72,11 @@ class ShellyIRMakro extends IPSModule
             case 'Step':
                 $this->NextSteps();
                 return;
+            case 'OpenStepWizard':
+                // erst schließen, dann öffnen – sonst öffnet er nach dem ersten Mal nicht erneut
+                $this->UpdateFormField('StepWizard', 'visible', false);
+                $this->UpdateFormField('StepWizard', 'visible', true);
+                return;
             case 'Rename':
                 $this->Rename((string) $Value);
                 return;

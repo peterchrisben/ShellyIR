@@ -2,6 +2,12 @@
 
 ## Version 1.0
 
+### Build 21 (13.12.2026)
+
+#### Geändert
+- Makro-Formular: „Schritt hinzufügen“ direkt unter der Liste der Schritte; unten nur noch Testen („Jetzt ausführen“) und Umbenennen.
+- Konfigurator: schmalere Namensspalte – das Symbol für vorhandene Instanzen steht direkt hinter dem Namen.
+
 ### Build 20 (13.12.2026)
 
 #### Neu
