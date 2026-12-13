@@ -72,6 +72,9 @@ class ShellyIRMakro extends IPSModule
             case 'Step':
                 $this->NextSteps();
                 return;
+            case 'Rename':
+                $this->Rename((string) $Value);
+                return;
         }
         throw new Exception('Invalid ident: ' . $Ident);
     }
@@ -88,6 +91,12 @@ class ShellyIRMakro extends IPSModule
             }
         }
         unset($item);
+        foreach ($form['actions'] as &$action) {
+            if (($action['name'] ?? '') === 'NameRow') {
+                $action['items'][0]['value'] = IPS_GetName($this->InstanceID);
+            }
+        }
+        unset($action);
         return json_encode(ShellyIRVersion::Append($form));
     }
 
@@ -437,6 +446,44 @@ class ShellyIRMakro extends IPSModule
         if ($this->GetBuffer('StepsMoved') === '') {
             $this->UpdateFormField('Steps', 'values', (string) json_encode($this->StepRows()));
         }
+        $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
+    }
+
+    /** Umbenennen auf Knopfdruck (der Name gehört dem Benutzer – das Modul ändert ihn nur auf ausdrücklichen Wunsch). */
+    private function Rename(string $name): void
+    {
+        $name = trim($name);
+        if ($name === '') {
+            $this->UpdateFormField('NameResult', 'caption', $this->Translate('Please enter a name.'));
+            return;
+        }
+        IPS_SetName($this->InstanceID, $name);
+        $this->UpdateFormField('NameResult', 'caption', $this->T('Renamed to „%s“.', $name));
+    }
+
+    /** Ungefähre Dauer eines Durchlaufs: Pausen zwischen den Schritten (mit Mindestabstand IR → IR), ohne die Pause nach dem letzten. */
+    private function Duration(array $steps): float
+    {
+        $steps = array_values($steps);
+        $total = 0.0;
+        foreach ($steps as $i => $step) {
+            if ($step['Type'] === 'pause') {
+                $total += (float) ($step['Seconds'] ?? 0);
+            }
+            if (isset($steps[$i + 1])) {
+                $wait = $this->StepDelay($step);
+                if ($step['Type'] === 'ir' && $steps[$i + 1]['Type'] === 'ir') {
+                    $wait = max($wait, self::IR_GAP_SECONDS);
+                }
+                $total += $wait;
+            }
+        }
+        return $total;
+    }
+
+    private static function Seconds(float $seconds): string
+    {
+        return number_format($seconds, 1, ',', '.') . ' s';
     }
 
     /** Zeilen der Schrittliste (Entwurf): Nr und Text zur Anzeige, dazu die gespeicherten Felder. */
@@ -445,18 +492,19 @@ class ShellyIRMakro extends IPSModule
         $rows = [];
         foreach (array_values($this->DraftSteps()) as $i => $step) {
             $step['Delay'] = $this->StepDelay($step);
-            $rows[] = ['Nr' => $i + 1, 'Step' => $this->ActionText($step)] + $step + array_fill_keys(self::STEP_FIELDS, '')
+            $rows[] = ['Nr' => $i + 1, 'Step' => $this->ActionText($step), 'DelayText' => self::Seconds((float) $step['Delay'])] + $step + array_fill_keys(self::STEP_FIELDS, '')
                 + ['IrKey' => $step['Type'] === 'ir' ? (int) $step['Remote'] . ':' . (int) $step['Target'] : ''];
         }
         return $rows;
     }
 
+    /** Überblick aus dem Entwurf – zeigt Änderungen sofort, auch vor „Änderungen übernehmen“. */
     private function OverviewText(): string
     {
-        $count = count($this->Steps());
-        return $count === 0
+        $steps = $this->DraftSteps();
+        return $steps === []
             ? $this->Translate('No steps yet – add them with „Add step“ below.')
-            : $this->T('%d steps · start with the variable „Run“, SIRM_Run or a key of a remote („Start a macro“).', $count);
+            : $this->T('%d steps · duration approx. %s · start with the variable „Run“, SIRM_Run or a key of a remote („Start a macro“).', count($steps), self::Seconds($this->Duration($steps)));
     }
 
     private function T(string $text, ...$args): string

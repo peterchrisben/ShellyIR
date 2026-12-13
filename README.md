@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 19)
+Aktuelle Version: 1.0 (Build 20)
 
 ## Voraussetzungen
 
@@ -84,6 +84,7 @@ Ein Makro führt mehrere Schritte nacheinander aus, z. B. „Kino“: Licht auf 
   - **Variable ändern** – wie bei den Verknüpfungen (umschalten, ein/aus, Wert setzen, schrittweise hoch/runter, Text)
   - **Skript starten** – das Skript bekommt `MACRO` (Name) und `INSTANCE` in `$_IPS`
 - **Pausen:** Nach jedem Schritt wartet das Makro die **„Pause danach“** des Schritts. Neue Schritte bekommen die Vorgabe **„Pause zwischen Schritten“** (oben im Formular, Standard 0,5 s); jede Pause lässt sich einzeln ändern. Zwischen zwei IR-Tasten direkt hintereinander liegen mindestens 0,3 s, damit das Gerät mitkommt.
+- Oben im Makro steht die ungefähre **Dauer** eines Durchlaufs (Summe der Pausen, ohne die Pause nach dem letzten Schritt; das Senden selbst braucht zusätzlich etwas Zeit). Unten lässt sich das Makro über **„Umbenennen“** umbenennen.
 - Die Liste **„Schritte“** zeigt alle Schritte mit Nummer, Ziel samt ID und Pause danach:
   - **Reihenfolge:** Zeilen per Drag & Drop verschieben. Danach erst „Änderungen übernehmen“, bevor weitere Schritte hinzugefügt werden.
   - **Ändern:** Bearbeiten-Symbol am Zeilenende – der Dialog passt zum Schritt (andere Fernbedienung und Taste, andere Variable/Wert, anderes Skript, Pause danach).

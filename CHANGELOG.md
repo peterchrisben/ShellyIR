@@ -2,6 +2,15 @@
 
 ## Version 1.0
 
+### Build 20 (13.12.2026)
+
+#### Neu
+- Makro: ungefähre Dauer eines Durchlaufs im Überblick (aktualisiert sich sofort beim Bearbeiten).
+- Makro: Name im Formular ändern („Umbenennen“).
+
+#### Geändert
+- Makro: Spalte „Pause danach“ einheitlich als „0,5 s“.
+
 ### Build 19 (13.12.2026)
 
 #### Geändert

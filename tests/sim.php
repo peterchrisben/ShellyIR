@@ -974,7 +974,16 @@ $stepsK[1]['IrKey'] = $remote . ':' . $kA;
 IPS_SetProperty($m, 'Steps', json_encode($stepsK));
 IPS_ApplyChanges($m);
 check('Formular: 4 Schritte, Drag & Drop, Bearbeiten-Dialog, Pause sichtbar', count($sl['values']) === 4 && $sl['changeOrder'] === true && isset($sl['form'], $sl['onEdit'], $sl['onChangeOrder'])
-    && in_array('Delay', array_column(array_filter($sl['columns'], fn ($c) => ($c['visible'] ?? true) === true), 'name'), true));
+    && in_array('DelayText', array_column(array_filter($sl['columns'], fn ($c) => ($c['visible'] ?? true) === true), 'name'), true));
+check('Pause als „2,5 s“ angezeigt', $sl['values'][1]['DelayText'] === '2,5 s' && $sl['values'][0]['DelayText'] === '0,5 s');
+$mform = json_decode(Stub::Call($m, 'GetConfigurationForm'), true);
+check('Überblick mit Dauer ca. 3,5 s (0,5 + 2,5 + 0,5, ohne Pause nach dem letzten)', str_contains($mform['elements'][0]['caption'], '3,5 s'), $mform['elements'][0]['caption']);
+check('Namensfeld mit aktuellem Namen', formItem($mform['actions'], 'MacroName')['value'] === 'Kino');
+IPS_RequestAction($m, 'Rename', ' ');
+check('Leerer Name abgelehnt', IPS_GetName($m) === 'Kino' && Stub::$instances[$m]->__formFields()['NameResult']['caption'] !== '');
+IPS_RequestAction($m, 'Rename', 'Kino 2');
+check('Umbenennen per Knopf', IPS_GetName($m) === 'Kino 2');
+IPS_RequestAction($m, 'Rename', 'Kino');
 // Ablauf
 SetValue($light, false);
 FakeShelly::$emitted = [];

@@ -44,9 +44,15 @@
         },
         {
           "caption": "Pause afterwards",
+          "name": "DelayText",
+          "width": "140px"
+        },
+        {
+          "caption": "Pause afterwards",
           "name": "Delay",
-          "width": "140px",
-          "save": true
+          "width": "80px",
+          "save": true,
+          "visible": false
         },
         {
           "caption": "Id",
@@ -134,6 +140,28 @@
     }
   ],
   "actions": [
+    {
+      "type": "RowLayout",
+      "name": "NameRow",
+      "items": [
+        {
+          "type": "ValidationTextBox",
+          "name": "MacroName",
+          "caption": "Name of the macro",
+          "width": "350px"
+        },
+        {
+          "type": "Button",
+          "caption": "Rename",
+          "onClick": "IPS_RequestAction($id, 'Rename', $MacroName);"
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "name": "NameResult",
+      "caption": ""
+    },
     {
       "type": "RowLayout",
       "items": [

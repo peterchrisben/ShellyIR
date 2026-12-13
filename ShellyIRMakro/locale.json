@@ -1,7 +1,7 @@
 {
   "translations": {
     "de": {
-      "%d steps · start with the variable „Run“, SIRM_Run or a key of a remote („Start a macro“).": "%d Schritte · Start über die Variable „Ausführen“, SIRM_Run oder eine Taste einer Fernbedienung („Makro starten“).",
+      "%d steps · duration approx. %s · start with the variable „Run“, SIRM_Run or a key of a remote („Start a macro“).": "%d Schritte · Dauer ca. %s · Start über die Variable „Ausführen“, SIRM_Run oder eine Taste einer Fernbedienung („Makro starten“).",
       "Action": "Aktion",
       "Add step": "Schritt hinzufügen",
       "Another variable of a different type: remove the step and add it again.": "Andere Variable eines anderen Typs: Schritt entfernen und neu hinzufügen.",
@@ -27,6 +27,7 @@
       "Max": "Max",
       "Min": "Min",
       "Mode": "Modus",
+      "Name of the macro": "Name des Makros",
       "New steps get this pause afterwards. Each step can be changed with the edit symbol at the end of its row – there also the pause.": "Neue Schritte bekommen diese Pause danach. Jeden Schritt kannst du mit dem Bearbeiten-Symbol am Zeilenende ändern – dort auch seine Pause.",
       "No remote with keys found – create remotes in the configurator first.": "Keine Fernbedienung mit Tasten gefunden – zuerst im Konfigurator Fernbedienungen anlegen.",
       "No steps": "Keine Schritte",
@@ -39,6 +40,7 @@
       "Please choose a script.": "Bitte ein Skript wählen.",
       "Please choose a variable.": "Bitte eine Variable wählen.",
       "Please choose what should happen.": "Bitte wählen, was passieren soll.",
+      "Please enter a name.": "Bitte einen Namen eingeben.",
       "Position": "Stelle",
       "raise %s by %s (up to %s)": "%s um %s erhöhen (bis %s)",
       "Ready": "Bereit",
@@ -47,6 +49,8 @@
       "remote %d does not exist": "Fernbedienung %d gibt es nicht",
       "remote %d is missing": "Fernbedienung %d fehlt",
       "Remote and key": "Fernbedienung und Taste",
+      "Rename": "Umbenennen",
+      "Renamed to „%s“.": "Umbenannt in „%s“.",
       "Run": "Ausführen",
       "Run a script": "Skript starten",
       "Run now": "Jetzt ausführen",
