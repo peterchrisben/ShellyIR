@@ -937,18 +937,25 @@ $rows = json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], tru
 check('Vorne eingefügt: B, A, Licht, Skript', array_column($rows, 'Type') === ['ir', 'ir', 'variable', 'script'] && $rows[0]['Target'] === $kB && $rows[0]['Nr'] === 1);
 // Bearbeiten (Zahnrad/Stift): Dialog je Typ, Pause des Schritts ändern
 $ef = json_decode(SIRM_StepEditForm($m, json_encode($rows[1])), true);
-check('Bearbeiten IR: Taste der Fernbedienung und Pause danach', $ef[1]['name'] === 'Target' && in_array($kA, array_column($ef[1]['options'], 'value'), true) && end($ef)['name'] === 'Delay');
+check('Bearbeiten IR: Fernbedienung und Taste in einem breiten Feld, Pause danach', $ef[0]['name'] === 'IrKey' && $ef[0]['width'] === '100%' && $ef[0]['value'] === $remote . ':' . $kA
+    && in_array($remote . ':' . $kC, array_column($ef[0]['options'], 'value'), true) && end($ef)['name'] === 'Delay');
 $ef = json_decode(SIRM_StepEditForm($m, json_encode($rows[2])), true);
 check('Bearbeiten Variable: Variable, Modus, Werte, Text, Pause', array_column($ef, 'name') === ['Target', 'Mode', 'Text', 'Delay'] && $ef[2]['type'] === 'RowLayout');
 $ef = json_decode(SIRM_StepEditForm($m, json_encode($rows[3])), true);
 check('Bearbeiten Skript', array_column($ef, 'name') === ['Target', 'Delay']);
 $edited = $rows[1];
 $edited['Delay'] = 2.5;
-check('Pause nach Schritt 2 auf 2,5 s', SIRM_StepEdited($m, json_encode($edited)) === true && json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)[1]['Delay'] == 2.5);
+$edited['IrKey'] = $remote . ':' . $kC;
+SIRM_StepEdited($m, json_encode($edited));
+$rowsE = json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true);
+check('Bearbeitet: andere Taste und Pause 2,5 s', $rowsE[1]['Delay'] == 2.5 && $rowsE[1]['Target'] === $kC && $rowsE[1]['IrKey'] === $remote . ':' . $kC);
+$edited['IrKey'] = $remote . ':' . $kA;
+SIRM_StepEdited($m, json_encode($edited));
+check('Zurück auf die alte Taste', json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)[1]['Target'] === $kA);
 // „Änderungen übernehmen“
 $applyMacro = function () use ($m) {
     $rows = json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'] ?? '[]', true);
-    $fields = array_flip(['Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds', 'Delay']);
+    $fields = array_flip(['Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds', 'Delay', 'IrKey']);
     IPS_SetProperty($m, 'Steps', json_encode(array_map(fn ($r) => array_intersect_key($r, $fields), $rows)));
     IPS_ApplyChanges($m);
 };
@@ -956,7 +963,16 @@ $applyMacro();
 $refs = (fn () => $this->GetReferenceList())->call(Stub::$instances[$m]);
 check('Referenzen: Fernbedienung, Variable, Skript', in_array($remote, $refs, true) && in_array($light, $refs, true) && in_array($script, $refs, true) && !in_array($kA, $refs, true));
 $sl = formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps');
-check('Gespeichert werden alle Felder eines Schritts', array_column(array_filter($sl['columns'], fn ($c) => $c['save'] ?? false), 'name') == ['Delay', 'Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds']);
+check('Gespeichert werden alle Felder eines Schritts', array_column(array_filter($sl['columns'], fn ($c) => $c['save'] ?? false), 'name') == ['Delay', 'Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds', 'IrKey']);
+// Gespeichert mit geänderter Taste (IrKey), aber alten Remote/Target – z. B. nach Verschieben: IrKey gilt
+$stepsK = json_decode(IPS_GetProperty($m, 'Steps'), true);
+$stepsK[1]['IrKey'] = $remote . ':' . $kC;
+IPS_SetProperty($m, 'Steps', json_encode($stepsK));
+IPS_ApplyChanges($m);
+check('Gespeichert nach Bearbeiten ohne Neuaufbau: IrKey gilt', str_contains(formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps')['values'][1]['IrKey'], ':' . $kC));
+$stepsK[1]['IrKey'] = $remote . ':' . $kA;
+IPS_SetProperty($m, 'Steps', json_encode($stepsK));
+IPS_ApplyChanges($m);
 check('Formular: 4 Schritte, Drag & Drop, Bearbeiten-Dialog, Pause sichtbar', count($sl['values']) === 4 && $sl['changeOrder'] === true && isset($sl['form'], $sl['onEdit'], $sl['onChangeOrder'])
     && in_array('Delay', array_column(array_filter($sl['columns'], fn ($c) => ($c['visible'] ?? true) === true), 'name'), true));
 // Ablauf
@@ -1015,7 +1031,7 @@ for ($i = 0; $i < 5; $i++) {
 }
 // Konfigurator zeigt das Makro
 $crow = array_values(array_filter(formItem(json_decode(Stub::Call($cfg, 'GetConfigurationForm'), true)['actions'], 'Remotes')['values'], fn ($r) => ($r['instanceID'] ?? 0) === $m))[0] ?? null;
-check('Konfigurator listet das Makro mit Anzahl der Schritte', $crow !== null && $crow['name'] === 'Kino' && $crow['keys'] === 4 && !isset($crow['create']));
+check('Konfigurator listet das Makro mit Anzahl der Schritte (mit Anlege-Angaben, nicht rot)', $crow !== null && $crow['name'] === 'Kino' && $crow['keys'] === 4 && ($crow['create']['moduleID'] ?? '') === ShellyIRGuid::MACRO);
 // Verschieben (Drag & Drop): danach erst übernehmen, dann weitere Schritte
 SIRM_StepsReordered($m);
 $items = json_decode(SIRM_WizardStepKindItems($m), true);

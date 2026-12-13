@@ -177,7 +177,13 @@ class ShellyIRKonfigurator extends IPSModule
                 'type'       => $this->Translate('Macro'),
                 'keys'       => is_array($steps) ? count($steps) : 0,
                 'remote'     => '',
-                'instanceID' => $macro
+                'instanceID' => $macro,
+                // ohne Anlege-Angaben zeigt der Konfigurator die Zeile rot (wie eine verwaiste Instanz)
+                'create'     => [
+                    'moduleID'      => ShellyIRGuid::MACRO,
+                    'configuration' => new stdClass(),
+                    'name'          => IPS_GetName($macro)
+                ]
             ];
         }
         return $rows;

@@ -155,13 +155,7 @@ class ShellyIRMakro extends IPSModule
     /** Seite „IR-Taste“: alle Tasten aller ShellyIR-Fernbedienungen, z. B. „LG TV“ (12345): Power. */
     public function WizardStepIrItems(): string
     {
-        $options = [];
-        foreach (IPS_GetInstanceListByModuleID(ShellyIRGuid::REMOTE) as $remote) {
-            $keys = json_decode(SIRF_GetKeys($remote), true);
-            foreach (is_array($keys) ? $keys : [] as $code => $name) {
-                $options[] = ['caption' => IPS_GetName($remote) . ' (' . $remote . '): ' . $name, 'value' => $remote . ':' . $code];
-            }
-        }
+        $options = $this->IrKeyOptions();
         if ($options === []) {
             return (string) json_encode([
                 ['type' => 'Label', 'caption' => $this->Translate('No remote with keys found – create remotes in the configurator first.')],
@@ -266,17 +260,13 @@ class ShellyIRMakro extends IPSModule
         $items = [];
         switch ($step['Type'] ?? '') {
             case 'ir':
-                $remote = (int) ($step['Remote'] ?? 0);
-                $options = [];
-                $keys = self::IsRemote($remote) ? json_decode(SIRF_GetKeys($remote), true) : [];
-                foreach (is_array($keys) ? $keys : [] as $code => $name) {
-                    $options[] = ['caption' => (string) $name, 'value' => (int) $code];
+                // Fernbedienung und Taste in einem Feld – die Felder im Dialog können nicht aufeinander reagieren
+                $current = (int) ($step['Remote'] ?? 0) . ':' . (int) ($step['Target'] ?? 0);
+                $options = $this->IrKeyOptions();
+                if (!in_array($current, array_column($options, 'value'), true)) {
+                    array_unshift($options, ['caption' => $this->ActionText($step), 'value' => $current]);
                 }
-                if ($options === []) {
-                    $options[] = ['caption' => $this->T('code %d', (int) ($step['Target'] ?? 0)), 'value' => (int) ($step['Target'] ?? 0)];
-                }
-                $items[] = ['type' => 'Label', 'caption' => $this->T('Remote: %s', self::IsRemote($remote) ? self::TargetLabel($remote) : (string) $remote)];
-                $items[] = ['type' => 'Select', 'name' => 'Target', 'caption' => $this->Translate('Key'), 'width' => '100%', 'options' => $options, 'value' => (int) ($step['Target'] ?? 0)];
+                $items[] = ['type' => 'Select', 'name' => 'IrKey', 'caption' => $this->Translate('Remote and key'), 'width' => '100%', 'options' => $options, 'value' => $current];
                 break;
             case 'variable':
                 $variable = (int) ($step['Target'] ?? 0);
@@ -290,9 +280,9 @@ class ShellyIRMakro extends IPSModule
                 $items[] = ['type' => 'Select', 'name' => 'Mode', 'caption' => $this->Translate('What should happen?'), 'width' => '100%', 'options' => $modes,
                     'value' => (string) ($step['Mode'] ?? $modes[0]['value']), 'visible' => $type !== VARIABLETYPE_STRING];
                 $items[] = ['type' => 'RowLayout', 'items' => [
-                    ['type' => 'NumberSpinner', 'name' => 'Value', 'caption' => $this->Translate('Value or step'), 'digits' => $digits, 'width' => '180px', 'value' => (float) ($step['Value'] ?? 0), 'visible' => $number],
-                    ['type' => 'NumberSpinner', 'name' => 'Min', 'caption' => $this->Translate('Lower limit'), 'digits' => $digits, 'width' => '180px', 'value' => (float) ($step['Min'] ?? 0), 'visible' => $number],
-                    ['type' => 'NumberSpinner', 'name' => 'Max', 'caption' => $this->Translate('Upper limit'), 'digits' => $digits, 'width' => '180px', 'value' => (float) ($step['Max'] ?? 100), 'visible' => $number]
+                    ['type' => 'NumberSpinner', 'name' => 'Value', 'caption' => $this->Translate('Value or step'), 'digits' => $digits, 'width' => '250px', 'value' => (float) ($step['Value'] ?? 0), 'visible' => $number],
+                    ['type' => 'NumberSpinner', 'name' => 'Min', 'caption' => $this->Translate('Lower limit'), 'digits' => $digits, 'width' => '250px', 'value' => (float) ($step['Min'] ?? 0), 'visible' => $number],
+                    ['type' => 'NumberSpinner', 'name' => 'Max', 'caption' => $this->Translate('Upper limit'), 'digits' => $digits, 'width' => '250px', 'value' => (float) ($step['Max'] ?? 100), 'visible' => $number]
                 ]];
                 $items[] = ['type' => 'ValidationTextBox', 'name' => 'Text', 'caption' => $this->Translate('Text'), 'width' => '100%', 'value' => (string) ($step['Text'] ?? ''), 'visible' => $type === VARIABLETYPE_STRING];
                 $items[] = ['type' => 'Label', 'caption' => $this->Translate('Another variable of a different type: remove the step and add it again.')];
@@ -301,11 +291,11 @@ class ShellyIRMakro extends IPSModule
                 $items[] = ['type' => 'SelectScript', 'name' => 'Target', 'caption' => $this->Translate('Script'), 'width' => '100%', 'value' => (int) ($step['Target'] ?? 0)];
                 break;
             case 'pause':
-                $items[] = ['type' => 'NumberSpinner', 'name' => 'Seconds', 'caption' => $this->Translate('Wait (seconds)'), 'digits' => 1, 'width' => '180px', 'value' => (float) ($step['Seconds'] ?? 1)];
+                $items[] = ['type' => 'NumberSpinner', 'name' => 'Seconds', 'caption' => $this->Translate('Wait (seconds)'), 'digits' => 1, 'width' => '300px', 'value' => (float) ($step['Seconds'] ?? 1)];
                 break;
         }
         $items[] = ['type' => 'NumberSpinner', 'name' => 'Delay', 'caption' => $this->Translate('Pause afterwards (seconds)'), 'digits' => 1, 'minimum' => 0,
-            'maximum' => self::PAUSE_MAX, 'width' => '220px', 'value' => (float) ($step['Delay'] ?? $this->ReadPropertyFloat('DefaultDelay'))];
+            'maximum' => self::PAUSE_MAX, 'width' => '300px', 'value' => (float) ($step['Delay'] ?? $this->ReadPropertyFloat('DefaultDelay'))];
         return (string) json_encode($items);
     }
 
@@ -316,7 +306,7 @@ class ShellyIRMakro extends IPSModule
         $steps = $this->DraftSteps();
         foreach ($steps as $i => $step) {
             if ((string) $step['Id'] === (string) ($row['Id'] ?? '')) {
-                $steps[$i] = array_intersect_key($row, array_flip(self::STEP_FIELDS)) + $step;
+                $steps[$i] = self::ApplyIrKey(array_intersect_key($row, array_flip(self::STEP_FIELDS)) + $step + ['IrKey' => $row['IrKey'] ?? '']);
                 $this->SetBuffer('StepDraft', (string) json_encode($steps));
                 $this->RefreshStepList();
                 return true;
@@ -384,10 +374,34 @@ class ShellyIRMakro extends IPSModule
         $steps = [];
         foreach (json_decode($this->ReadPropertyString('Steps'), true) ?: [] as $row) {
             if (isset($row['Type'])) {
-                $steps[] = array_intersect_key($row, array_flip(self::STEP_FIELDS));
+                $steps[] = array_intersect_key(self::ApplyIrKey($row), array_flip(self::STEP_FIELDS));
             }
         }
         return $steps;
+    }
+
+    /** Auswahl „Fernbedienung (ID): Taste“ über alle ShellyIR-Fernbedienungen, Wert „Fernbedienung:Code“. */
+    private function IrKeyOptions(): array
+    {
+        $options = [];
+        foreach (IPS_GetInstanceListByModuleID(ShellyIRGuid::REMOTE) as $remote) {
+            $keys = json_decode(SIRF_GetKeys($remote), true);
+            foreach (is_array($keys) ? $keys : [] as $code => $name) {
+                $options[] = ['caption' => IPS_GetName($remote) . ' (' . $remote . '): ' . $name, 'value' => $remote . ':' . $code];
+            }
+        }
+        return $options;
+    }
+
+    /** Im Dialog „Bearbeiten“ gewählte Fernbedienung und Taste („Fernbedienung:Code“) in Remote/Target übernehmen. */
+    private static function ApplyIrKey(array $step): array
+    {
+        if (($step['Type'] ?? '') === 'ir' && preg_match('/^(\d+):(\d+)$/', (string) ($step['IrKey'] ?? ''), $m)) {
+            $step['Remote'] = (int) $m[1];
+            $step['Target'] = (int) $m[2];
+        }
+        unset($step['IrKey']);
+        return $step;
     }
 
     private function DraftSteps(): array
@@ -431,7 +445,8 @@ class ShellyIRMakro extends IPSModule
         $rows = [];
         foreach (array_values($this->DraftSteps()) as $i => $step) {
             $step['Delay'] = $this->StepDelay($step);
-            $rows[] = ['Nr' => $i + 1, 'Step' => $this->ActionText($step)] + $step + array_fill_keys(self::STEP_FIELDS, '');
+            $rows[] = ['Nr' => $i + 1, 'Step' => $this->ActionText($step)] + $step + array_fill_keys(self::STEP_FIELDS, '')
+                + ['IrKey' => $step['Type'] === 'ir' ? (int) $step['Remote'] . ':' . (int) $step['Target'] : ''];
         }
         return $rows;
     }

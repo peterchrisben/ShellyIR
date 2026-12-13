@@ -2,6 +2,17 @@
 
 ## Version 1.0
 
+### Build 19 (13.12.2026)
+
+#### Geändert
+- Makro, Schritt bearbeiten: Fernbedienung und Taste in einem Auswahlfeld über alle Fernbedienungen; breitere Felder im Dialog.
+
+#### Behoben
+- Konfigurator: Makros wurden rot (wie verwaiste Instanzen) angezeigt.
+
+#### Dokumentation
+- README: mehrere Tasten aus einem Skript senden, Senden über die Tasten-Variable.
+
 ### Build 18 (13.12.2026)
 
 #### Neu

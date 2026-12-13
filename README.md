@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 18)
+Aktuelle Version: 1.0 (Build 19)
 
 ## Voraussetzungen
 
@@ -86,7 +86,7 @@ Ein Makro führt mehrere Schritte nacheinander aus, z. B. „Kino“: Licht auf 
 - **Pausen:** Nach jedem Schritt wartet das Makro die **„Pause danach“** des Schritts. Neue Schritte bekommen die Vorgabe **„Pause zwischen Schritten“** (oben im Formular, Standard 0,5 s); jede Pause lässt sich einzeln ändern. Zwischen zwei IR-Tasten direkt hintereinander liegen mindestens 0,3 s, damit das Gerät mitkommt.
 - Die Liste **„Schritte“** zeigt alle Schritte mit Nummer, Ziel samt ID und Pause danach:
   - **Reihenfolge:** Zeilen per Drag & Drop verschieben. Danach erst „Änderungen übernehmen“, bevor weitere Schritte hinzugefügt werden.
-  - **Ändern:** Bearbeiten-Symbol am Zeilenende – der Dialog passt zum Schritt (andere Taste derselben Fernbedienung, andere Variable/Wert, anderes Skript, Pause danach).
+  - **Ändern:** Bearbeiten-Symbol am Zeilenende – der Dialog passt zum Schritt (andere Fernbedienung und Taste, andere Variable/Wert, anderes Skript, Pause danach).
   - **Entfernen:** Papierkorb.
   - Wie alle Einstellungen gilt das erst mit **„Änderungen übernehmen“**.
 - **Starten:** Variable **„Ausführen“** (Visualisierung, Szenen), `SIRM_Run`, eine Verknüpfung „Makro starten“ in einer Fernbedienung oder „Jetzt ausführen“ im Formular.
@@ -101,8 +101,22 @@ Ein Makro führt mehrere Schritte nacheinander aus, z. B. „Kino“: Licht auf 
 
 ```php
 SIRF_SendKey(12345 /* Fernbedienung */, 'Power');   // Taste nach Namen
-SIR_SendCode(23456 /* Controller */, 235);          // Taste nach ID im Gerät
+SIRF_SendCode(12345 /* Fernbedienung */, 235);      // Taste nach ID im Gerät (Spalte „ID“)
+SIR_SendCode(23456 /* Controller */, 235);          // dasselbe über den Controller
+RequestAction(34567 /* Tasten-Variable */, 1);      // über die Variable der Taste – nur mit „Senden erlauben“
 ```
+
+Mehrere Tasten nacheinander, auch von verschiedenen Fernbedienungen:
+
+```php
+SIRF_SendKey(12345, 'Power');
+IPS_Sleep(3000);                 // 3 s warten
+SIRF_SendKey(45678, 'Power');
+IPS_Sleep(300);                  // zwischen zwei Tasten direkt hintereinander mindestens ~0,3 s
+SIRF_SendKey(45678, 'VOL up');
+```
+
+Alle Funktionen geben `true` oder `false` zurück. Für Abläufe ohne Skript gibt es die Makros.
 
 ## Öffentliche Funktionen
 

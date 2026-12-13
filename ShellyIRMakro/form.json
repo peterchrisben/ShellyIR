@@ -117,6 +117,13 @@
           "width": "80px",
           "visible": false,
           "save": true
+        },
+        {
+          "caption": "IrKey",
+          "name": "IrKey",
+          "width": "80px",
+          "visible": false,
+          "save": true
         }
       ],
       "values": [],
