@@ -898,7 +898,7 @@ check('Ohne Schritte: Start abgelehnt', SIRM_Run($m) === false);
 $mf = json_decode(Stub::Call($m, 'GetConfigurationForm'), true);
 $sw = formItem($mf['actions'], 'StepWizard')['popup'];
 $ownStep = ['kind' => ['StepKind', 'StepPosition'], 'ir' => ['StepKey'], 'variable' => ['StepVariable'],
-    'how' => ['StepMode', 'StepValue', 'StepMin', 'StepMax', 'StepText'], 'script' => ['StepScript'], 'pause' => ['StepSeconds'], 'done' => []];
+    'how' => ['StepMode', 'StepValue', 'StepMin', 'StepMax', 'StepText'], 'script' => ['StepScript'], 'done' => []];
 $foreign = [];
 foreach ($sw['pages'] as $pg) {
     preg_match_all('/\$(\w+)/', $pg['items'], $mm);
@@ -909,7 +909,7 @@ foreach ($sw['pages'] as $pg) {
 check('Makro-Assistent: Skripte nutzen nur Felder der eigenen Seite', $foreign === [], implode(', ', $foreign));
 check('Makro-Assistent: „Fertig“, „Weiter“ fügt weiteren Schritt an', $sw['closeCaption'] === 'Done' && end($sw['pages'])['nextPage'] === 'kind');
 $items = json_decode(SIRM_WizardStepKindItems($m), true);
-check('Seite „Art“: IR/Variable/Skript/Warten, Stelle „Am Ende“', array_column($items[0]['options'], 'value') === ['ir', 'variable', 'script', 'pause'] && count($items[1]['options']) === 1);
+check('Seite „Art“: IR/Variable/Skript, Stelle „Am Ende“', array_column($items[0]['options'], 'value') === ['ir', 'variable', 'script'] && count($items[1]['options']) === 1);
 check('Seite „Art“: ungültig → Meldung', SIRM_WizardStepKind($m, 'x', -1) !== '');
 // IR-Taste
 SIRM_WizardStepKind($m, 'ir', -1);
@@ -918,10 +918,7 @@ check('IR-Tasten aller Fernbedienungen', in_array($remote . ':' . $kA, array_col
 check('Ungültige Taste → Meldung', SIRM_WizardStepSaveIr($m, '1:2') !== '');
 check('IR-Taste gespeichert (Entwurf)', SIRM_WizardStepSaveIr($m, $remote . ':' . $kA) === '' && count(json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)) === 1);
 check('Seite „Gespeichert“ nennt Schritt und Fernbedienung', str_contains(json_decode(SIRM_WizardStepDoneItems($m), true)[0]['caption'], '(' . $remote . ')'));
-// Pause
-SIRM_WizardStepKind($m, 'pause', -1);
-check('Pause 0 s → Meldung', SIRM_WizardStepSavePause($m, 0) !== '');
-check('Pause 2,5 s', SIRM_WizardStepSavePause($m, 2.5) === '');
+check('Neuer Schritt bekommt die Vorgabe-Pause', json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)[0]['Delay'] == 0.5);
 // Variable
 SIRM_WizardStepKind($m, 'variable', -1);
 check('Variable prüfen', SIRM_WizardStepCheckVariable($m, 0) !== '' && SIRM_WizardStepCheckVariable($m, $light) === '');
@@ -933,22 +930,35 @@ SIRM_WizardStepKind($m, 'script', -1);
 check('Skript', SIRM_WizardStepSaveScript($m, 0) !== '' && SIRM_WizardStepSaveScript($m, $script) === '');
 // IR-Taste vorne einfügen
 $items = json_decode(SIRM_WizardStepKindItems($m), true);
-check('Stellen: am Ende + vor jedem der 4 Schritte', count($items[1]['options']) === 5);
+check('Stellen: am Ende + vor jedem der 3 Schritte', count($items[1]['options']) === 4);
 SIRM_WizardStepKind($m, 'ir', 0);
 SIRM_WizardStepSaveIr($m, $remote . ':' . $kB);
 $rows = json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true);
-check('Vorne eingefügt: B, A, Pause, Licht, Skript', array_column($rows, 'Type') === ['ir', 'ir', 'pause', 'variable', 'script'] && $rows[0]['Target'] === $kB && $rows[0]['Nr'] === 1);
+check('Vorne eingefügt: B, A, Licht, Skript', array_column($rows, 'Type') === ['ir', 'ir', 'variable', 'script'] && $rows[0]['Target'] === $kB && $rows[0]['Nr'] === 1);
+// Bearbeiten (Zahnrad/Stift): Dialog je Typ, Pause des Schritts ändern
+$ef = json_decode(SIRM_StepEditForm($m, json_encode($rows[1])), true);
+check('Bearbeiten IR: Taste der Fernbedienung und Pause danach', $ef[1]['name'] === 'Target' && in_array($kA, array_column($ef[1]['options'], 'value'), true) && end($ef)['name'] === 'Delay');
+$ef = json_decode(SIRM_StepEditForm($m, json_encode($rows[2])), true);
+check('Bearbeiten Variable: Variable, Modus, Werte, Text, Pause', array_column($ef, 'name') === ['Target', 'Mode', 'Text', 'Delay'] && $ef[2]['type'] === 'RowLayout');
+$ef = json_decode(SIRM_StepEditForm($m, json_encode($rows[3])), true);
+check('Bearbeiten Skript', array_column($ef, 'name') === ['Target', 'Delay']);
+$edited = $rows[1];
+$edited['Delay'] = 2.5;
+check('Pause nach Schritt 2 auf 2,5 s', SIRM_StepEdited($m, json_encode($edited)) === true && json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)[1]['Delay'] == 2.5);
 // „Änderungen übernehmen“
 $applyMacro = function () use ($m) {
     $rows = json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'] ?? '[]', true);
-    $fields = array_flip(['Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds']);
+    $fields = array_flip(['Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds', 'Delay']);
     IPS_SetProperty($m, 'Steps', json_encode(array_map(fn ($r) => array_intersect_key($r, $fields), $rows)));
     IPS_ApplyChanges($m);
 };
 $applyMacro();
 $refs = (fn () => $this->GetReferenceList())->call(Stub::$instances[$m]);
 check('Referenzen: Fernbedienung, Variable, Skript', in_array($remote, $refs, true) && in_array($light, $refs, true) && in_array($script, $refs, true) && !in_array($kA, $refs, true));
-check('Formular: 5 Schritte mit Nummer und Text', count(formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps')['values']) === 5);
+$sl = formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps');
+check('Gespeichert werden alle Felder eines Schritts', array_column(array_filter($sl['columns'], fn ($c) => $c['save'] ?? false), 'name') == ['Delay', 'Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds']);
+check('Formular: 4 Schritte, Drag & Drop, Bearbeiten-Dialog, Pause sichtbar', count($sl['values']) === 4 && $sl['changeOrder'] === true && isset($sl['form'], $sl['onEdit'], $sl['onChangeOrder'])
+    && in_array('Delay', array_column(array_filter($sl['columns'], fn ($c) => ($c['visible'] ?? true) === true), 'name'), true));
 // Ablauf
 SetValue($light, false);
 FakeShelly::$emitted = [];
@@ -956,23 +966,38 @@ $GLOBALS['stub_scripts_run'] = [];
 check('Start', SIRM_Run($m) === true && GetValue(varByIdent($m, 'Status')['id']) !== '');
 check('Zweiter Start während des Ablaufs ignoriert', SIRM_Run($m) === false);
 Stub::FireTimer($m, 'Step');
-check('Erste IR-Taste gesendet, Abstand vor der zweiten', FakeShelly::$emitted === [$kB] && Stub::$instances[$m]->__timers()['Step']['interval'] === 300);
+check('Erste IR-Taste gesendet, dann Pause 0,5 s', FakeShelly::$emitted === [$kB] && Stub::$instances[$m]->__timers()['Step']['interval'] === 500);
 Stub::FireTimer($m, 'Step');
-check('Zweite IR-Taste, dann Pause 2,5 s', FakeShelly::$emitted === [$kB, $kA] && Stub::$instances[$m]->__timers()['Step']['interval'] === 2500);
-check('Status zeigt den Schritt', str_contains(GetValue(varByIdent($m, 'Status')['id']), '3'));
+check('Zweite IR-Taste, dann ihre Pause 2,5 s', FakeShelly::$emitted === [$kB, $kA] && Stub::$instances[$m]->__timers()['Step']['interval'] === 2500);
+check('Status zeigt den Schritt', str_contains(GetValue(varByIdent($m, 'Status')['id']), '2'));
 Stub::FireTimer($m, 'Step');
-check('Licht an, Skript mit MACRO gestartet', GetValue($light) === true && ($GLOBALS['stub_scripts_run'][0][1]['MACRO'] ?? '') === 'Kino');
+check('Licht an, Pause 0,5 s', GetValue($light) === true && Stub::$instances[$m]->__timers()['Step']['interval'] === 500);
+Stub::FireTimer($m, 'Step');
+check('Skript mit MACRO gestartet, keine Pause nach dem letzten Schritt', ($GLOBALS['stub_scripts_run'][0][1]['MACRO'] ?? '') === 'Kino');
 check('Ende: Status „Bereit“, Timer aus, neu startbar', Stub::$instances[$m]->__timers()['Step']['interval'] === 0 && SIRM_Run($m) === true);
+for ($i = 0; $i < 5; $i++) {
+    Stub::FireTimer($m, 'Step');
+}
+// Vorgabe-Pause 0 und zwei IR-Tasten direkt hintereinander: mindestens 0,3 s
+IPS_SetProperty($m, 'DefaultDelay', 0.0);
+$steps0 = json_decode(IPS_GetProperty($m, 'Steps'), true);
+$steps0[0]['Delay'] = 0;
+IPS_SetProperty($m, 'Steps', json_encode($steps0));
+IPS_ApplyChanges($m);
+SIRM_Run($m);
 Stub::FireTimer($m, 'Step');
-Stub::FireTimer($m, 'Step');
-Stub::FireTimer($m, 'Step');
+check('IR → IR ohne Pause: trotzdem 0,3 s Abstand', Stub::$instances[$m]->__timers()['Step']['interval'] === 300);
+for ($i = 0; $i < 5; $i++) {
+    Stub::FireTimer($m, 'Step');
+}
 // Variable „Ausführen“
 FakeShelly::$emitted = [];
 IPS_RequestAction($m, 'Run', 1);
 Stub::FireTimer($m, 'Step');
 check('Variable „Ausführen“ startet das Makro', FakeShelly::$emitted === [$kB]);
-Stub::FireTimer($m, 'Step');
-Stub::FireTimer($m, 'Step');
+for ($i = 0; $i < 5; $i++) {
+    Stub::FireTimer($m, 'Step');
+}
 // Taste der Fernbedienung → Makro
 SIRF_WizardLinkCheckKey($remote, $kD);
 $items = json_decode(SIRF_WizardLinkMacroItems($remote), true);
@@ -985,14 +1010,24 @@ FakeShelly::$emitted = [];
 $press($kD);
 Stub::FireTimer($m, 'Step');
 check('Taste drücken startet das Makro', FakeShelly::$emitted === [$kB]);
-Stub::FireTimer($m, 'Step');
-Stub::FireTimer($m, 'Step');
+for ($i = 0; $i < 5; $i++) {
+    Stub::FireTimer($m, 'Step');
+}
+// Konfigurator zeigt das Makro
+$crow = array_values(array_filter(formItem(json_decode(Stub::Call($cfg, 'GetConfigurationForm'), true)['actions'], 'Remotes')['values'], fn ($r) => ($r['instanceID'] ?? 0) === $m))[0] ?? null;
+check('Konfigurator listet das Makro mit Anzahl der Schritte', $crow !== null && $crow['name'] === 'Kino' && $crow['keys'] === 4 && !isset($crow['create']));
+// Verschieben (Drag & Drop): danach erst übernehmen, dann weitere Schritte
+SIRM_StepsReordered($m);
+$items = json_decode(SIRM_WizardStepKindItems($m), true);
+check('Nach Verschieben: Assistent bittet um „Änderungen übernehmen“', count($items) === 3 && $items[1]['visible'] === false && SIRM_WizardStepKind($m, 'ir', -1) !== '');
+IPS_ApplyChanges($m);
+check('Nach „Übernehmen“ wieder frei', SIRM_WizardStepKind($m, 'ir', -1) === '');
 // Papierkorb
 $rows = formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps')['values'];
-$Steps = $rows[2];   // Pause
+$Steps = $rows[2];   // Licht
 $id = $m;
 eval(formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps')['onDelete']);
-check('Papierkorb: Schritt aus dem Entwurf', count(json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)) === 4);
+check('Papierkorb: Schritt aus dem Entwurf', count(json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)) === 3);
 // Fehlendes Ziel: Warnung, Ablauf läuft weiter
 $tmp = Stub_CreateScript('Weg');
 SIRM_WizardStepKind($m, 'script', 0);

@@ -37,17 +37,16 @@ class ShellyIRKonfigurator extends IPSModule
     public function GetConfigurationForm()
     {
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
-        $inventory = null;
-        if ($this->HasActiveParent()) {
-            $answer = json_decode((string) $this->SendDataToParent(json_encode([
-                'DataID'   => ShellyIRGuid::TO_CONTROLLER,
-                'Function' => 'GetInventory'
-            ])), true);
-            $inventory = $answer['Inventory'] ?? null;
-        }
-        if (!is_array($inventory) || !isset($inventory['devices'])) {
+        $inventory = $this->Inventory();
+        if ($inventory === null) {
             $form['elements'][0]['caption'] = $this->Translate('No list of remotes yet. It appears as soon as the ShellyIR Controller is connected (status green) – if not, click „Refresh“ at the top right of the list.');
             $form['actions'][0]['values'] = $this->Rows([], []);
+            foreach ($form['actions'] as &$action) {
+                if (($action['name'] ?? '') === 'NewMacro') {
+                    $action['popup']['items'][1]['caption'] = $this->MacroListText();
+                }
+            }
+            unset($action);
             return json_encode(ShellyIRVersion::Append($form));
         }
         $form['elements'][0]['caption'] = count($inventory['devices']) === 0
@@ -105,7 +104,23 @@ class ShellyIRKonfigurator extends IPSModule
         IPS_SetParent($id, IPS_GetParent($this->InstanceID));
         $this->UpdateFormField('NewMacroResult', 'caption', $this->T('Macro „%s“ (%d) created next to this configurator – open it and add steps with „Add step“.', $name, $id));
         $this->UpdateFormField('MacroList', 'caption', $this->MacroListText());
+        $inventory = $this->Inventory();
+        $this->UpdateFormField('Remotes', 'values', (string) json_encode($this->Rows($inventory['devices'] ?? [], $inventory['codes'] ?? [])));
         return true;
+    }
+
+    /** Liste der Fernbedienungen und Tasten vom Controller – null ohne Verbindung bzw. ohne gelesene Liste. */
+    private function Inventory(): ?array
+    {
+        if (!$this->HasActiveParent()) {
+            return null;
+        }
+        $answer = json_decode((string) $this->SendDataToParent(json_encode([
+            'DataID'   => ShellyIRGuid::TO_CONTROLLER,
+            'Function' => 'GetInventory'
+        ])), true);
+        $inventory = $answer['Inventory'] ?? null;
+        return is_array($inventory) && isset($inventory['devices']) ? $inventory : null;
     }
 
     /** Vorhandene Makros als Text für das Fenster „Neues Makro“. */
@@ -152,6 +167,17 @@ class ShellyIRKonfigurator extends IPSModule
                 'keys'       => '',
                 'remote'     => $id,
                 'instanceID' => $instanceID
+            ];
+        }
+        // ShellyIR-Makros (unabhängig vom Gerät) – zum Öffnen und Löschen
+        foreach (IPS_GetInstanceListByModuleID(ShellyIRGuid::MACRO) as $macro) {
+            $steps = json_decode((string) IPS_GetProperty($macro, 'Steps'), true);
+            $rows[] = [
+                'name'       => IPS_GetName($macro),
+                'type'       => $this->Translate('Macro'),
+                'keys'       => is_array($steps) ? count($steps) : 0,
+                'remote'     => '',
+                'instanceID' => $macro
             ];
         }
         return $rows;

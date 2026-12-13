@@ -10,7 +10,7 @@
     {
       "type": "Configurator",
       "name": "Remotes",
-      "caption": "Remotes in the Shelly IR Controller",
+      "caption": "Remotes in the Shelly IR Controller and macros",
       "rowCount": 10,
       "add": false,
       "delete": true,
@@ -30,9 +30,9 @@
           "width": "220px"
         },
         {
-          "caption": "Keys",
+          "caption": "Keys/steps",
           "name": "keys",
-          "width": "80px"
+          "width": "120px"
         },
         {
           "caption": "ID",

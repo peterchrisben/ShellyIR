@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 17)
+Aktuelle Version: 1.0 (Build 18)
 
 ## Voraussetzungen
 
@@ -78,15 +78,19 @@ Alle Verknüpfungen stehen in der Liste **„Verknüpfungen“** – mit Name un
 
 Ein Makro führt mehrere Schritte nacheinander aus, z. B. „Kino“: Licht auf 20 %, Rollo runter, TV an, 3 s warten, HDMI 2, Soundbar an. Eine Taste der Fernbedienung löst genau eine Sache aus – für Abläufe gibt es das Makro.
 
-- **Anlegen:** im Konfigurator **„Neues Makro“** – das Makro entsteht neben dem Konfigurator im Objektbaum (oder wie jede Instanz über „Instanz hinzufügen“ → „ShellyIR Makro“).
+- **Anlegen:** im Konfigurator **„Neues Makro“** – das Makro entsteht neben dem Konfigurator im Objektbaum (oder wie jede Instanz über „Instanz hinzufügen“ → „ShellyIR Makro“). Jedes Makro ist eine eigene Instanz mit den Variablen „Ausführen“ und „Status“; der Konfigurator listet alle Makros mit der Anzahl ihrer Schritte.
 - **Schritte:** im Makro **„Schritt hinzufügen“**. Der Assistent fragt, was der Schritt tun soll und an welcher Stelle er eingefügt wird:
   - **IR-Taste senden** – jede Taste jeder ShellyIR-Fernbedienung, auch von verschiedenen Shelly IR Controllern
   - **Variable ändern** – wie bei den Verknüpfungen (umschalten, ein/aus, Wert setzen, schrittweise hoch/runter, Text)
   - **Skript starten** – das Skript bekommt `MACRO` (Name) und `INSTANCE` in `$_IPS`
-  - **Warten** – 0,1 bis 3600 Sekunden
-- Die Liste **„Schritte“** zeigt alle Schritte mit Nummer und Ziel samt ID; entfernen mit dem Papierkorb. Ändern: Schritt entfernen und an der gewünschten Stelle neu einfügen. Wie alle Einstellungen gilt das erst mit **„Änderungen übernehmen“**.
+- **Pausen:** Nach jedem Schritt wartet das Makro die **„Pause danach“** des Schritts. Neue Schritte bekommen die Vorgabe **„Pause zwischen Schritten“** (oben im Formular, Standard 0,5 s); jede Pause lässt sich einzeln ändern. Zwischen zwei IR-Tasten direkt hintereinander liegen mindestens 0,3 s, damit das Gerät mitkommt.
+- Die Liste **„Schritte“** zeigt alle Schritte mit Nummer, Ziel samt ID und Pause danach:
+  - **Reihenfolge:** Zeilen per Drag & Drop verschieben. Danach erst „Änderungen übernehmen“, bevor weitere Schritte hinzugefügt werden.
+  - **Ändern:** Bearbeiten-Symbol am Zeilenende – der Dialog passt zum Schritt (andere Taste derselben Fernbedienung, andere Variable/Wert, anderes Skript, Pause danach).
+  - **Entfernen:** Papierkorb.
+  - Wie alle Einstellungen gilt das erst mit **„Änderungen übernehmen“**.
 - **Starten:** Variable **„Ausführen“** (Visualisierung, Szenen), `SIRM_Run`, eine Verknüpfung „Makro starten“ in einer Fernbedienung oder „Jetzt ausführen“ im Formular.
-- Die Schritte laufen im Hintergrund ab, Symcon wartet nicht darauf. Zwischen zwei IR-Tasten direkt hintereinander liegen automatisch 0,3 s, damit das Gerät mitkommt. Läuft das Makro schon, wird ein weiterer Start ignoriert. Die Variable **„Status“** zeigt den laufenden Schritt bzw. wann das Makro zuletzt lief. Schlägt ein Schritt fehl (z. B. Ziel gelöscht), steht eine Warnung im Meldungsfenster und der nächste Schritt läuft trotzdem.
+- Die Schritte laufen im Hintergrund ab, Symcon wartet nicht darauf. Läuft das Makro schon, wird ein weiterer Start ignoriert. Die Variable **„Status“** zeigt den laufenden Schritt bzw. wann das Makro zuletzt lief. Schlägt ein Schritt fehl (z. B. Ziel gelöscht), steht eine Warnung im Meldungsfenster und der nächste Schritt läuft trotzdem.
 
 ## Tasten senden
 
@@ -115,7 +119,7 @@ SIR_SendCode(23456 /* Controller */, 235);          // Taste nach ID im Gerät
 | `SIRK_AddMacro(int $KonfiguratorID, string $Name): bool` | Neues ShellyIR-Makro anlegen |
 | `SIRM_Run(int $MakroID): bool` | Makro starten (false, wenn es schon läuft oder keine Schritte hat) |
 
-Die Funktionen `SIR_Wizard…`, `SIRF_Wizard…`, `SIRF_RemoveLink`, `SIRM_Wizard…` und `SIRM_RemoveStep` gehören zu den Assistenten und sind nicht für eigene Skripte gedacht.
+Die Funktionen `SIR_Wizard…`, `SIRF_Wizard…`, `SIRF_RemoveLink`, `SIRM_Wizard…`, `SIRM_RemoveStep`, `SIRM_StepEditForm`, `SIRM_StepEdited` und `SIRM_StepsReordered` gehören zu den Assistenten und sind nicht für eigene Skripte gedacht.
 
 ## Änderungen im Gerät
 

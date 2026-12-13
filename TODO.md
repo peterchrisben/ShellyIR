@@ -24,6 +24,8 @@
 
 | Makros | Konfigurator → Neues Makro „Kino“; Schritte: IR-Taste (2 Fernbedienungen), Warten 3 s, Licht ein, Skript; Einfügen vor Schritt 1; Übernehmen; „Jetzt ausführen“ (Reihenfolge, Pausen, Status); zweimal schnell starten → zweiter ignoriert; Taste → „Makro starten“; Papierkorb + Verwerfen (Build 17) | sofort | offen |
 
+| Makro-Bearbeitung | Pause zwischen Schritten 1 s, neuer Schritt bekommt 1 s; Schritt per Drag & Drop verschieben → Übernehmen → Reihenfolge beim Ausführen; Bearbeiten-Symbol: Taste, Variable/Wert, Pause ändern; Konfigurator zeigt Makros (Build 18) | sofort | offen |
+
 ## Ideen für die nächsten Builds
 
 - Mehrfachklick 1×/2×/3× je Taste (Loxone-Stil), Zeitfenster einstellbar – ausprobieren, was das Gerät hergibt.

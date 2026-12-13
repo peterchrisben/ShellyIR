@@ -2,6 +2,13 @@
 
 ## Version 1.0
 
+### Build 18 (13.12.2026)
+
+#### Neu
+- Makro: Pause nach jedem Schritt („Pause danach“), Vorgabe „Pause zwischen Schritten“ (Standard 0,5 s) für neue Schritte; ersetzt den eigenen Schritt „Warten“ (bestehende Warte-Schritte laufen weiter).
+- Makro: Reihenfolge der Schritte per Drag & Drop, Schritte bearbeiten über das Bearbeiten-Symbol (Dialog passend zum Schritt, inkl. Pause).
+- Konfigurator listet alle Makros (Typ „Makro“, Anzahl der Schritte) – öffnen und löschen wie Fernbedienungen; neu angelegte erscheinen sofort.
+
 ### Build 17 (13.12.2026)
 
 #### Neu

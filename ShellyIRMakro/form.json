@@ -6,8 +6,21 @@
       "caption": ""
     },
     {
+      "type": "NumberSpinner",
+      "name": "DefaultDelay",
+      "caption": "Pause between steps (s)",
+      "digits": 1,
+      "minimum": 0,
+      "maximum": 3600,
+      "width": "220px"
+    },
+    {
       "type": "Label",
-      "caption": "Steps run one after the other. Remove: bin at the end of the row. Like all settings, changes take effect with „Apply changes“."
+      "caption": "New steps get this pause afterwards. Each step can be changed with the edit symbol at the end of its row – there also the pause."
+    },
+    {
+      "type": "Label",
+      "caption": "Steps run one after the other. Order: drag and drop. Change: edit symbol. Remove: bin. Like all settings, changes take effect with „Apply changes“."
     },
     {
       "type": "List",
@@ -28,6 +41,12 @@
           "caption": "Step",
           "name": "Step",
           "width": "auto"
+        },
+        {
+          "caption": "Pause afterwards",
+          "name": "Delay",
+          "width": "140px",
+          "save": true
         },
         {
           "caption": "Id",
@@ -100,7 +119,11 @@
           "save": true
         }
       ],
-      "values": []
+      "values": [],
+      "changeOrder": true,
+      "onChangeOrder": "SIRM_StepsReordered($id);",
+      "form": "return json_decode(SIRM_StepEditForm($id, json_encode($Steps)), true);",
+      "onEdit": "SIRM_StepEdited($id, json_encode($Steps));"
     }
   ],
   "actions": [
@@ -148,13 +171,6 @@
                 "caption": "Script",
                 "items": "return json_decode(SIRM_WizardStepScriptItems($id), true);",
                 "validate": "return SIRM_WizardStepSaveScript($id, $StepScript ?? 0);",
-                "nextPage": "done"
-              },
-              {
-                "name": "pause",
-                "caption": "Wait",
-                "items": "return json_decode(SIRM_WizardStepPauseItems($id), true);",
-                "validate": "return SIRM_WizardStepSavePause($id, (float) ($StepSeconds ?? 0));",
                 "nextPage": "done"
               },
               {

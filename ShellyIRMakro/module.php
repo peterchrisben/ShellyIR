@@ -15,23 +15,28 @@ require_once __DIR__ . '/../libs/ShellyIRActions.php';
  * Läuft das Makro schon, wird ein weiterer Start ignoriert.
  *
  * Schritte stehen in der Eigenschaft „Steps“ (Liste im Formular) und gelten wie alle Einstellungen erst mit
- * „Änderungen übernehmen“. Der Assistent „Schritt hinzufügen“ arbeitet bis dahin auf einem Entwurf (Buffer StepDraft).
- * Die Skripte des Assistenten sehen nur die Felder der eigenen Seite; Zwischenstände merkt sich das Modul (Buffer).
+ * „Änderungen übernehmen“. Nach jedem Schritt wartet das Makro die Pause des Schritts („Pause danach“, Vorgabe aus
+ * „Pause zwischen Schritten“). In der Liste: Reihenfolge per Drag & Drop, Bearbeiten (Dialog je Schritttyp), Papierkorb.
+ * Der Assistent „Schritt hinzufügen“ arbeitet auf einem Entwurf (Buffer StepDraft), den Bearbeiten und Papierkorb
+ * nachziehen. Nur das Verschieben meldet Symcon ohne neue Position – danach erst „Änderungen übernehmen“, dann weitere
+ * Schritte hinzufügen (Buffer StepsMoved). Die Skripte des Assistenten sehen nur die Felder der eigenen Seite.
  */
 class ShellyIRMakro extends IPSModule
 {
     use ShellyIRActions;
 
-    private const IR_GAP_MS = 300;          // Abstand zwischen zwei IR-Tasten direkt hintereinander, damit der Shelly mitkommt
+    private const IR_GAP_SECONDS = 0.3;     // Mindestabstand zwischen zwei IR-Tasten direkt hintereinander, damit der Shelly mitkommt
     private const START_DELAY_MS = 10;      // Start im eigenen Timer-Durchlauf
     private const RUNNING_STALE = 3600;     // ein „läuft“ älter als das gilt als hängen geblieben
     private const PAUSE_MAX = 3600;
-    private const STEP_FIELDS = ['Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds'];
+    private const DELAY_DEFAULT = 0.5;
+    private const STEP_FIELDS = ['Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds', 'Delay'];
 
     public function Create()
     {
         parent::Create();
         $this->RegisterPropertyString('Steps', '[]');
+        $this->RegisterPropertyFloat('DefaultDelay', self::DELAY_DEFAULT);
         $this->RegisterTimer('Step', 0, 'IPS_RequestAction($_IPS[\'TARGET\'], \'Step\', 0);');
         $this->RegisterVariableInteger('Run', $this->Translate('Run'), [
             'PRESENTATION' => VARIABLE_PRESENTATION_ENUMERATION,
@@ -45,6 +50,7 @@ class ShellyIRMakro extends IPSModule
     {
         parent::ApplyChanges();
         $this->SetBuffer('StepDraft', '');   // Entwurf verworfen bzw. gespeichert
+        $this->SetBuffer('StepsMoved', '');
         $ids = [];
         foreach ($this->Steps() as $step) {
             $ids = array_merge($ids, self::ActionReferences($step));
@@ -74,6 +80,7 @@ class ShellyIRMakro extends IPSModule
     {
         $form = json_decode((string) file_get_contents(__DIR__ . '/form.json'), true);
         $this->SetBuffer('StepDraft', '');   // frisch geöffnet (auch nach „Verwerfen“): Entwurf = gespeicherter Stand
+        $this->SetBuffer('StepsMoved', '');
         $form['elements'][0]['caption'] = $this->OverviewText();
         foreach ($form['elements'] as &$item) {
             if (($item['name'] ?? '') === 'Steps') {
@@ -110,6 +117,13 @@ class ShellyIRMakro extends IPSModule
     /** Seite „Art“: was der Schritt tun soll und an welcher Stelle er eingefügt wird. */
     public function WizardStepKindItems(): string
     {
+        if ($this->GetBuffer('StepsMoved') !== '') {
+            return (string) json_encode([
+                ['type' => 'Label', 'caption' => $this->Translate('The order was changed – please click „Apply changes“ first, then add further steps.')],
+                ['type' => 'RadioButtonGroup', 'name' => 'StepKind', 'caption' => '', 'visible' => false, 'value' => 'moved', 'options' => [['caption' => '', 'value' => 'moved']]],
+                ['type' => 'Select', 'name' => 'StepPosition', 'caption' => '', 'visible' => false, 'value' => -1, 'options' => [['caption' => '', 'value' => -1]]]
+            ]);
+        }
         $positions = [['caption' => $this->Translate('At the end'), 'value' => -1]];
         foreach (array_values($this->DraftSteps()) as $i => $step) {
             $positions[] = ['caption' => $this->T('Before step %d: %s', $i + 1, $this->ActionText($step)), 'value' => $i];
@@ -119,8 +133,7 @@ class ShellyIRMakro extends IPSModule
                 'value' => $this->GetBuffer('StepKind') !== '' ? $this->GetBuffer('StepKind') : 'ir', 'options' => [
                     ['caption' => $this->Translate('Send an IR key'), 'value' => 'ir'],
                     ['caption' => $this->Translate('Change a variable (e.g. switch light, set scene)'), 'value' => 'variable'],
-                    ['caption' => $this->Translate('Run a script'), 'value' => 'script'],
-                    ['caption' => $this->Translate('Wait'), 'value' => 'pause']
+                    ['caption' => $this->Translate('Run a script'), 'value' => 'script']
                 ]],
             ['type' => 'Select', 'name' => 'StepPosition', 'caption' => $this->Translate('Position'), 'width' => '100%', 'value' => -1, 'options' => $positions]
         ]);
@@ -128,7 +141,10 @@ class ShellyIRMakro extends IPSModule
 
     public function WizardStepKind(string $Kind, int $Position): string
     {
-        if (!in_array($Kind, ['ir', 'variable', 'script', 'pause'], true)) {
+        if ($this->GetBuffer('StepsMoved') !== '') {
+            return $this->Translate('The order was changed – please click „Apply changes“ first, then add further steps.');
+        }
+        if (!in_array($Kind, ['ir', 'variable', 'script'], true)) {
             return $this->Translate('Please choose what should happen.');
         }
         $this->SetBuffer('StepKind', $Kind);
@@ -213,22 +229,6 @@ class ShellyIRMakro extends IPSModule
         return $this->AddStep(['Type' => 'script', 'Target' => $Script]);
     }
 
-    public function WizardStepPauseItems(): string
-    {
-        return (string) json_encode([
-            ['type' => 'NumberSpinner', 'name' => 'StepSeconds', 'caption' => $this->Translate('Seconds'), 'digits' => 1, 'minimum' => 0.1,
-                'maximum' => self::PAUSE_MAX, 'width' => '180px', 'value' => 1]
-        ]);
-    }
-
-    public function WizardStepSavePause(float $Seconds): string
-    {
-        if ($Seconds <= 0 || $Seconds > self::PAUSE_MAX) {
-            return $this->T('Please enter between 0.1 and %d seconds.', self::PAUSE_MAX);
-        }
-        return $this->AddStep(['Type' => 'pause', 'Seconds' => round($Seconds, 1)]);
-    }
-
     /** Seite „Gespeichert“ – „Weiter“ fügt den nächsten Schritt hinzu. */
     public function WizardStepDoneItems(): string
     {
@@ -248,8 +248,81 @@ class ShellyIRMakro extends IPSModule
             return false;
         }
         $this->SetBuffer('StepDraft', (string) json_encode($left));
-        $this->UpdateFormField('Steps', 'values', (string) json_encode($this->StepRows()));
+        $this->RefreshStepList();
         return true;
+    }
+
+    /** Verschieben in der Liste (Drag & Drop): Symcon nennt nur die verschobene Zeile, nicht die neue Stelle. */
+    public function StepsReordered(): void
+    {
+        $this->SetBuffer('StepsMoved', '1');
+    }
+
+    /** Dialog „Bearbeiten“ eines Schritts – passend zum Typ. $Row: die Zeile als JSON. */
+    public function StepEditForm(string $Row): string
+    {
+        $step = json_decode($Row, true) ?: [];
+        $digits = 2;
+        $items = [];
+        switch ($step['Type'] ?? '') {
+            case 'ir':
+                $remote = (int) ($step['Remote'] ?? 0);
+                $options = [];
+                $keys = self::IsRemote($remote) ? json_decode(SIRF_GetKeys($remote), true) : [];
+                foreach (is_array($keys) ? $keys : [] as $code => $name) {
+                    $options[] = ['caption' => (string) $name, 'value' => (int) $code];
+                }
+                if ($options === []) {
+                    $options[] = ['caption' => $this->T('code %d', (int) ($step['Target'] ?? 0)), 'value' => (int) ($step['Target'] ?? 0)];
+                }
+                $items[] = ['type' => 'Label', 'caption' => $this->T('Remote: %s', self::IsRemote($remote) ? self::TargetLabel($remote) : (string) $remote)];
+                $items[] = ['type' => 'Select', 'name' => 'Target', 'caption' => $this->Translate('Key'), 'width' => '100%', 'options' => $options, 'value' => (int) ($step['Target'] ?? 0)];
+                break;
+            case 'variable':
+                $variable = (int) ($step['Target'] ?? 0);
+                $type = IPS_VariableExists($variable) ? IPS_GetVariable($variable)['VariableType'] : VARIABLETYPE_BOOLEAN;
+                $modes = [];
+                foreach (self::$ACTION_MODES[$type] as $mode) {
+                    $modes[] = ['caption' => $this->ModeCaption($mode), 'value' => $mode];
+                }
+                $number = $type === VARIABLETYPE_INTEGER || $type === VARIABLETYPE_FLOAT;
+                $items[] = ['type' => 'SelectVariable', 'name' => 'Target', 'caption' => $this->Translate('Variable'), 'width' => '100%', 'value' => $variable];
+                $items[] = ['type' => 'Select', 'name' => 'Mode', 'caption' => $this->Translate('What should happen?'), 'width' => '100%', 'options' => $modes,
+                    'value' => (string) ($step['Mode'] ?? $modes[0]['value']), 'visible' => $type !== VARIABLETYPE_STRING];
+                $items[] = ['type' => 'RowLayout', 'items' => [
+                    ['type' => 'NumberSpinner', 'name' => 'Value', 'caption' => $this->Translate('Value or step'), 'digits' => $digits, 'width' => '180px', 'value' => (float) ($step['Value'] ?? 0), 'visible' => $number],
+                    ['type' => 'NumberSpinner', 'name' => 'Min', 'caption' => $this->Translate('Lower limit'), 'digits' => $digits, 'width' => '180px', 'value' => (float) ($step['Min'] ?? 0), 'visible' => $number],
+                    ['type' => 'NumberSpinner', 'name' => 'Max', 'caption' => $this->Translate('Upper limit'), 'digits' => $digits, 'width' => '180px', 'value' => (float) ($step['Max'] ?? 100), 'visible' => $number]
+                ]];
+                $items[] = ['type' => 'ValidationTextBox', 'name' => 'Text', 'caption' => $this->Translate('Text'), 'width' => '100%', 'value' => (string) ($step['Text'] ?? ''), 'visible' => $type === VARIABLETYPE_STRING];
+                $items[] = ['type' => 'Label', 'caption' => $this->Translate('Another variable of a different type: remove the step and add it again.')];
+                break;
+            case 'script':
+                $items[] = ['type' => 'SelectScript', 'name' => 'Target', 'caption' => $this->Translate('Script'), 'width' => '100%', 'value' => (int) ($step['Target'] ?? 0)];
+                break;
+            case 'pause':
+                $items[] = ['type' => 'NumberSpinner', 'name' => 'Seconds', 'caption' => $this->Translate('Wait (seconds)'), 'digits' => 1, 'width' => '180px', 'value' => (float) ($step['Seconds'] ?? 1)];
+                break;
+        }
+        $items[] = ['type' => 'NumberSpinner', 'name' => 'Delay', 'caption' => $this->Translate('Pause afterwards (seconds)'), 'digits' => 1, 'minimum' => 0,
+            'maximum' => self::PAUSE_MAX, 'width' => '220px', 'value' => (float) ($step['Delay'] ?? $this->ReadPropertyFloat('DefaultDelay'))];
+        return (string) json_encode($items);
+    }
+
+    /** Nach „Bearbeiten“: Entwurf nachziehen (über die Id des Schritts) und den Text in der Liste erneuern. */
+    public function StepEdited(string $Row): bool
+    {
+        $row = json_decode($Row, true) ?: [];
+        $steps = $this->DraftSteps();
+        foreach ($steps as $i => $step) {
+            if ((string) $step['Id'] === (string) ($row['Id'] ?? '')) {
+                $steps[$i] = array_intersect_key($row, array_flip(self::STEP_FIELDS)) + $step;
+                $this->SetBuffer('StepDraft', (string) json_encode($steps));
+                $this->RefreshStepList();
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------ Ablauf
@@ -271,22 +344,36 @@ class ShellyIRMakro extends IPSModule
             $text = $this->ActionText($step);
             $this->SetValue('Status', $this->T('Step %d of %d: %s', $index, $count, $text));
             $this->SendDebug('Schritt ' . $index, $text, 0);
+            $wait = 0.0;
             if ($step['Type'] === 'pause') {
-                $this->SetTimerInterval('Step', max(100, (int) round((float) $step['Seconds'] * 1000)));
-                return;
+                $wait = (float) ($step['Seconds'] ?? 0);   // Warte-Schritt aus Build 17
+            } else {
+                try {
+                    $this->ExecuteAction($step, ['MACRO' => IPS_GetName($this->InstanceID), 'INSTANCE' => $this->InstanceID]);
+                } catch (Throwable $e) {
+                    $this->LogMessage($this->T('Macro „%s“, step %d failed: %s', IPS_GetName($this->InstanceID), $index, $e->getMessage()), KL_WARNING);
+                }
             }
-            try {
-                $this->ExecuteAction($step, ['MACRO' => IPS_GetName($this->InstanceID), 'INSTANCE' => $this->InstanceID]);
-            } catch (Throwable $e) {
-                $this->LogMessage($this->T('Macro „%s“, step %d failed: %s', IPS_GetName($this->InstanceID), $index, $e->getMessage()), KL_WARNING);
+            if ($index < $count) {
+                $wait += $this->StepDelay($step);
+                if ($step['Type'] === 'ir' && $steps[$index]['Type'] === 'ir') {
+                    $wait = max($wait, self::IR_GAP_SECONDS);
+                }
             }
-            if ($step['Type'] === 'ir' && ($steps[$index]['Type'] ?? '') === 'ir') {
-                $this->SetTimerInterval('Step', self::IR_GAP_MS);
+            if ($wait > 0) {
+                $this->SetTimerInterval('Step', max(50, (int) round($wait * 1000)));
                 return;
             }
         }
         $this->SetBuffer('Running', '');
         $this->SetValue('Status', $this->T('Ready – last run %s', date('d.m. H:i:s')));
+    }
+
+    /** Pause nach einem Schritt; ohne eigene Angabe (Schritte aus Build 17) die Vorgabe des Makros. */
+    private function StepDelay(array $step): float
+    {
+        $delay = $step['Delay'] ?? '';
+        return $delay === '' || $delay === null ? $this->ReadPropertyFloat('DefaultDelay') : max(0.0, (float) $delay);
     }
 
     // ------------------------------------------------------------ Hilfen
@@ -314,6 +401,7 @@ class ShellyIRMakro extends IPSModule
     {
         $steps = $this->DraftSteps();
         $step['Id'] = bin2hex(random_bytes(4));
+        $step['Delay'] = $this->ReadPropertyFloat('DefaultDelay');
         $position = (int) $this->GetBuffer('StepPosition');
         if ($position < 0 || $position >= count($steps)) {
             $steps[] = $step;
@@ -325,8 +413,16 @@ class ShellyIRMakro extends IPSModule
         }
         $this->SetBuffer('StepDraft', (string) json_encode($steps));
         $this->SetBuffer('StepDone', $this->T('Step %d: %s', $number, $this->ActionText($step)));
-        $this->UpdateFormField('Steps', 'values', (string) json_encode($this->StepRows()));
+        $this->RefreshStepList();
         return '';
+    }
+
+    /** Liste im offenen Formular aus dem Entwurf neu füllen – nicht nach einem Verschieben (das würde es zurücknehmen). */
+    private function RefreshStepList(): void
+    {
+        if ($this->GetBuffer('StepsMoved') === '') {
+            $this->UpdateFormField('Steps', 'values', (string) json_encode($this->StepRows()));
+        }
     }
 
     /** Zeilen der Schrittliste (Entwurf): Nr und Text zur Anzeige, dazu die gespeicherten Felder. */
@@ -334,6 +430,7 @@ class ShellyIRMakro extends IPSModule
     {
         $rows = [];
         foreach (array_values($this->DraftSteps()) as $i => $step) {
+            $step['Delay'] = $this->StepDelay($step);
             $rows[] = ['Nr' => $i + 1, 'Step' => $this->ActionText($step)] + $step + array_fill_keys(self::STEP_FIELDS, '');
         }
         return $rows;
