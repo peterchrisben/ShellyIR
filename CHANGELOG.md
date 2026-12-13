@@ -2,6 +2,14 @@
 
 ## Version 1.0
 
+### Build 22 (13.12.2026)
+
+#### Geändert
+- Fernbedienungs-Formular: „Tasten anlernen“ unter der Liste „Tasten mit Variable“, „Tasten verknüpfen“ unter der Liste „Verknüpfungen“; unten nur noch Testen, „Tasten neu aus dem Gerät lesen“ und der Name.
+
+#### Neu
+- Fernbedienung: Name der Instanz im Formular ändern („Umbenennen“).
+
 ### Build 21 (13.12.2026)
 
 #### Geändert

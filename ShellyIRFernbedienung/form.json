@@ -78,6 +78,11 @@
               "onClick": "IPS_RequestAction($id, 'SelectAll', false);"
             }
           ]
+        },
+        {
+          "type": "Button",
+          "caption": "Learn keys",
+          "onClick": "IPS_RequestAction($id, 'OpenLearnWizard', 0);"
         }
       ]
     },
@@ -168,114 +173,118 @@
             }
           ],
           "values": []
+        },
+        {
+          "type": "Button",
+          "caption": "Link keys",
+          "onClick": "IPS_RequestAction($id, 'OpenLinkWizard', 0);"
         }
       ]
     }
   ],
   "actions": [
     {
-      "type": "RowLayout",
-      "items": [
-        {
-          "type": "PopupButton",
-          "name": "LearnWizard",
-          "caption": "Learn keys",
-          "popup": {
-            "caption": "Learn keys",
-            "closeCaption": "Done",
-            "pages": [
+      "type": "PopupAlert",
+      "name": "LearnWizard",
+      "visible": false,
+      "popup": {
+        "caption": "Learn keys",
+        "closeCaption": "Done",
+        "pages": [
+          {
+            "name": "press",
+            "caption": "Press key",
+            "items": [
               {
-                "name": "press",
-                "caption": "Press key",
-                "items": [
-                  {
-                    "type": "Label",
-                    "caption": "Point the remote at the Shelly IR Controller."
-                  },
-                  {
-                    "type": "Label",
-                    "caption": "Click „Next“ and then press the key on the remote within 15 seconds – briefly, do not hold it."
-                  }
-                ],
-                "validate": "return SIRF_WizardListen($id);",
-                "nextPage": "name"
+                "type": "Label",
+                "caption": "Point the remote at the Shelly IR Controller."
               },
               {
-                "name": "name",
-                "caption": "Name",
-                "items": "return json_decode(SIRF_WizardLearnedItems($id), true);",
-                "validate": "return SIRF_WizardStore($id, $WizardKeyName);",
-                "nextPage": "stored"
-              },
-              {
-                "name": "stored",
-                "caption": "Stored",
-                "items": "return json_decode(SIRF_WizardStoredItems($id), true);",
-                "nextPage": "press"
+                "type": "Label",
+                "caption": "Click „Next“ and then press the key on the remote within 15 seconds – briefly, do not hold it."
               }
-            ]
+            ],
+            "validate": "return SIRF_WizardListen($id);",
+            "nextPage": "name"
+          },
+          {
+            "name": "name",
+            "caption": "Name",
+            "items": "return json_decode(SIRF_WizardLearnedItems($id), true);",
+            "validate": "return SIRF_WizardStore($id, $WizardKeyName);",
+            "nextPage": "stored"
+          },
+          {
+            "name": "stored",
+            "caption": "Stored",
+            "items": "return json_decode(SIRF_WizardStoredItems($id), true);",
+            "nextPage": "press"
           }
-        },
-        {
-          "type": "PopupButton",
-          "name": "LinkWizard",
-          "caption": "Link keys",
-          "popup": {
-            "caption": "Link keys",
-            "closeCaption": "Done",
-            "pages": [
-              {
-                "name": "key",
-                "caption": "Key",
-                "items": "return json_decode(SIRF_WizardLinkKeyItems($id), true);",
-                "validate": "return SIRF_WizardLinkCheckKey($id, $LinkKey ?? 0);",
-                "nextPage": "kind"
-              },
-              {
-                "name": "kind",
-                "caption": "What should happen?",
-                "items": "return json_decode(SIRF_WizardLinkKindItems($id), true);",
-                "validate": "return SIRF_WizardLinkKind($id, $LinkKind ?? '');",
-                "nextPage": "return ($LinkKind ?? '') == 'remove' ? 'done' : ($LinkKind ?? 'variable');"
-              },
-              {
-                "name": "script",
-                "caption": "Script",
-                "items": "return json_decode(SIRF_WizardLinkScriptItems($id), true);",
-                "validate": "return SIRF_WizardLinkSaveScript($id, $LinkScript ?? 0);",
-                "nextPage": "done"
-              },
-              {
-                "name": "macro",
-                "caption": "Macro",
-                "items": "return json_decode(SIRF_WizardLinkMacroItems($id), true);",
-                "validate": "return SIRF_WizardLinkSaveMacro($id, $LinkMacro ?? 0);",
-                "nextPage": "done"
-              },
-              {
-                "name": "variable",
-                "caption": "Variable",
-                "items": "return json_decode(SIRF_WizardLinkVariableItems($id), true);",
-                "validate": "return SIRF_WizardLinkCheckVariable($id, $LinkVariable ?? 0);",
-                "nextPage": "how"
-              },
-              {
-                "name": "how",
-                "caption": "Action",
-                "items": "return json_decode(SIRF_WizardLinkHowItems($id), true);",
-                "validate": "return SIRF_WizardLinkSaveVariable($id, $LinkMode ?? '', $LinkValue ?? 0, $LinkMin ?? 0, $LinkMax ?? 0, $LinkText ?? '');",
-                "nextPage": "done"
-              },
-              {
-                "name": "done",
-                "caption": "Saved",
-                "items": "return json_decode(SIRF_WizardLinkDoneItems($id), true);",
-                "nextPage": "key"
-              }
-            ]
+        ]
+      }
+    },
+    {
+      "type": "PopupAlert",
+      "name": "LinkWizard",
+      "visible": false,
+      "popup": {
+        "caption": "Link keys",
+        "closeCaption": "Done",
+        "pages": [
+          {
+            "name": "key",
+            "caption": "Key",
+            "items": "return json_decode(SIRF_WizardLinkKeyItems($id), true);",
+            "validate": "return SIRF_WizardLinkCheckKey($id, $LinkKey ?? 0);",
+            "nextPage": "kind"
+          },
+          {
+            "name": "kind",
+            "caption": "What should happen?",
+            "items": "return json_decode(SIRF_WizardLinkKindItems($id), true);",
+            "validate": "return SIRF_WizardLinkKind($id, $LinkKind ?? '');",
+            "nextPage": "return ($LinkKind ?? '') == 'remove' ? 'done' : ($LinkKind ?? 'variable');"
+          },
+          {
+            "name": "script",
+            "caption": "Script",
+            "items": "return json_decode(SIRF_WizardLinkScriptItems($id), true);",
+            "validate": "return SIRF_WizardLinkSaveScript($id, $LinkScript ?? 0);",
+            "nextPage": "done"
+          },
+          {
+            "name": "macro",
+            "caption": "Macro",
+            "items": "return json_decode(SIRF_WizardLinkMacroItems($id), true);",
+            "validate": "return SIRF_WizardLinkSaveMacro($id, $LinkMacro ?? 0);",
+            "nextPage": "done"
+          },
+          {
+            "name": "variable",
+            "caption": "Variable",
+            "items": "return json_decode(SIRF_WizardLinkVariableItems($id), true);",
+            "validate": "return SIRF_WizardLinkCheckVariable($id, $LinkVariable ?? 0);",
+            "nextPage": "how"
+          },
+          {
+            "name": "how",
+            "caption": "Action",
+            "items": "return json_decode(SIRF_WizardLinkHowItems($id), true);",
+            "validate": "return SIRF_WizardLinkSaveVariable($id, $LinkMode ?? '', $LinkValue ?? 0, $LinkMin ?? 0, $LinkMax ?? 0, $LinkText ?? '');",
+            "nextPage": "done"
+          },
+          {
+            "name": "done",
+            "caption": "Saved",
+            "items": "return json_decode(SIRF_WizardLinkDoneItems($id), true);",
+            "nextPage": "key"
           }
-        }
-      ]
+        ]
+      }
+    },
+    {
+      "type": "Label",
+      "caption": "Test"
     },
     {
       "type": "RowLayout",
@@ -303,6 +312,28 @@
       "type": "Button",
       "caption": "Read keys from the device again",
       "onClick": "SIRF_Refresh($id);"
+    },
+    {
+      "type": "RowLayout",
+      "name": "NameRow",
+      "items": [
+        {
+          "type": "ValidationTextBox",
+          "name": "InstanceName",
+          "caption": "Name in Symcon",
+          "width": "350px"
+        },
+        {
+          "type": "Button",
+          "caption": "Rename",
+          "onClick": "IPS_RequestAction($id, 'Rename', $InstanceName);"
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "name": "NameResult",
+      "caption": ""
     }
   ],
   "status": [

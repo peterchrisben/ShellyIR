@@ -721,6 +721,16 @@ $ff = Stub::$instances[$remote]->__formFields();
 check('Offenes Formular: Tastenliste nachgezogen', str_contains($ff['KeySelection']['values'] ?? '', 'Szene Kino'));
 check('Offenes Formular: Test senden und Überblick nachgezogen', str_contains($ff['TestKey']['options'] ?? '', 'Szene Kino') && isset($ff['Overview']['caption']));
 $lw = formItem(json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'], 'LearnWizard')['popup'];
+$rf = json_decode(Stub::Call($remote, 'GetConfigurationForm'), true);
+check('Fernbedienung: „Tasten anlernen“/„Tasten verknüpfen“ oben bei den Listen, Fenster unten', formItem($rf['actions'], 'LearnWizard')['type'] === 'PopupAlert' && formItem($rf['actions'], 'LinkWizard')['type'] === 'PopupAlert'
+    && str_contains(json_encode($rf['elements']), 'OpenLearnWizard') && str_contains(json_encode($rf['elements']), 'OpenLinkWizard'));
+check('Fernbedienung: Namensfeld mit aktuellem Namen', formItem($rf['actions'], 'InstanceName')['value'] === IPS_GetName($remote));
+IPS_RequestAction($remote, 'OpenLinkWizard', 0);
+check('Knopf öffnet den Verknüpfungs-Assistenten', Stub::$instances[$remote]->__formFields()['LinkWizard']['visible'] === true);
+$oldName = IPS_GetName($remote);
+IPS_RequestAction($remote, 'Rename', 'Waipu');
+check('Fernbedienung umbenennen', IPS_GetName($remote) === 'Waipu');
+IPS_RequestAction($remote, 'Rename', $oldName);
 check('Assistent: „Fertig“ schließt, „Weiter“ führt zur nächsten Taste', $lw['closeCaption'] === 'Done' && end($lw['pages'])['nextPage'] === 'press');
 // bekannte Taste
 FakeShelly::$onPause = $pressRaw(FakeShelly::WaipuPower(), '{"method":"NotifyEvent","params":{"events":[{"component":"ircode:235","id":235,"event":"receive","hold":false,"ts":2}]}}');

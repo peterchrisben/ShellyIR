@@ -163,6 +163,23 @@ class ShellyIRFernbedienung extends IPSModule
                     ? $this->T('„%s“ sent.', $this->KeyName($code))
                     : $this->T('Sending „%s“ failed – see messages.', $this->KeyName($code)));
                 return;
+            case 'OpenLearnWizard':
+            case 'OpenLinkWizard':
+                // erst schließen, dann öffnen – sonst öffnet das Fenster nach dem ersten Mal nicht erneut
+                $popup = $Ident === 'OpenLearnWizard' ? 'LearnWizard' : 'LinkWizard';
+                $this->UpdateFormField($popup, 'visible', false);
+                $this->UpdateFormField($popup, 'visible', true);
+                return;
+            case 'Rename':
+                // der Name gehört dem Benutzer – nur auf ausdrücklichen Knopfdruck ändern
+                $name = trim((string) $Value);
+                if ($name === '') {
+                    $this->UpdateFormField('NameResult', 'caption', $this->Translate('Please enter a name.'));
+                    return;
+                }
+                IPS_SetName($this->InstanceID, $name);
+                $this->UpdateFormField('NameResult', 'caption', $this->T('Renamed to „%s“.', $name));
+                return;
             case 'SelectAll':
                 $this->UpdateFormField('KeySelection', 'values', json_encode($this->SelectionRows((bool) $Value)));
                 return;
@@ -180,7 +197,8 @@ class ShellyIRFernbedienung extends IPSModule
             'KeySelection' => ['values' => $this->SelectionRows(null)],
             'TestKey'      => ['options' => $this->KeyOptions($remote)],
             'LinkList'     => ['values' => $this->LinkRows()],
-            'LinkPanel'    => ['caption' => $this->LinkPanelCaption()]
+            'LinkPanel'    => ['caption' => $this->LinkPanelCaption()],
+            'InstanceName' => ['value' => IPS_GetName($this->InstanceID)]
         ];
         $form['elements'] = self::FillForm($form['elements'], $fill);
         $form['actions'] = self::FillForm($form['actions'], $fill);
