@@ -246,6 +246,13 @@
                 "nextPage": "done"
               },
               {
+                "name": "macro",
+                "caption": "Macro",
+                "items": "return json_decode(SIRF_WizardLinkMacroItems($id), true);",
+                "validate": "return SIRF_WizardLinkSaveMacro($id, $LinkMacro ?? 0);",
+                "nextPage": "done"
+              },
+              {
                 "name": "variable",
                 "caption": "Variable",
                 "items": "return json_decode(SIRF_WizardLinkVariableItems($id), true);",

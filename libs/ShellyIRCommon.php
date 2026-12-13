@@ -14,6 +14,7 @@ class ShellyIRGuid
     public const CONTROLLER = '{03927C20-5AE2-4E28-AE34-05AEDF3DA641}';
     public const CONFIGURATOR = '{38EEF147-24BA-4167-A36D-4FB1F7039AEE}';
     public const REMOTE = '{7722166F-53AE-404C-9BB3-9C46B37301DF}';
+    public const MACRO = '{C07B4469-47C8-4D9B-93B1-8BBF1ED7B83A}';
 
     /** Controller → Konfigurator/Fernbedienungen */
     public const TO_DEVICE = '{91DFE388-4C9E-42E1-8FC0-B2CE233F1321}';

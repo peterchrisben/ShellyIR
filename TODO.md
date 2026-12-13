@@ -22,12 +22,13 @@
 
 | Verknüpfen | Taste → Licht umschalten (KNX-Variable mit Aktion), Taste → Dimmer schrittweise hoch/runter, Taste → Skript (Werte in $_IPS), Verknüpfung entfernen, Ziel löschen → Symcon warnt (Referenz) (Build 9) | sofort | offen |
 
+| Makros | Konfigurator → Neues Makro „Kino“; Schritte: IR-Taste (2 Fernbedienungen), Warten 3 s, Licht ein, Skript; Einfügen vor Schritt 1; Übernehmen; „Jetzt ausführen“ (Reihenfolge, Pausen, Status); zweimal schnell starten → zweiter ignoriert; Taste → „Makro starten“; Papierkorb + Verwerfen (Build 17) | sofort | offen |
+
 ## Ideen für die nächsten Builds
 
-
-- Doppelklick als zweite Belegung (eigene Verknüpfung).
+- Mehrfachklick 1×/2×/3× je Taste (Loxone-Stil), Zeitfenster einstellbar – ausprobieren, was das Gerät hergibt.
+- Fernbedienungen aus Online-Bibliotheken importieren (Flipper-IRDB u. a., nur auf Knopfdruck laden, vor dem Import testen).
 - Langer Druck (aus dem Rohsignal nach dem Loslassen, Wiederholrahmen zählen).
-- Makros beim Senden (mehrere Tasten mit Pause).
 - Option „Rohsignale empfangen“ im Controller (setzt `raw_receive` im Gerät).
 - Unbekannte Tasten am Controller als Variable (dekodierter Code).
 - Fernbedienungs-Kachel im Stil der Weboberfläche (Layout aus `function`).

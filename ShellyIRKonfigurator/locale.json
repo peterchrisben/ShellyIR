@@ -30,7 +30,14 @@
       "New remote in the device": "Neue Fernbedienung im Gerät",
       "No connection to the ShellyIR Controller": "Keine Verbindung zum ShellyIR Controller",
       "Please enter a name.": "Bitte einen Namen eingeben.",
-      "„%s“ created – create the instance in the list and learn its keys there.": "„%s“ angelegt – jetzt in der Liste die Instanz erstellen und dort die Tasten anlernen."
+      "„%s“ created – create the instance in the list and learn its keys there.": "„%s“ angelegt – jetzt in der Liste die Instanz erstellen und dort die Tasten anlernen.",
+      "A macro runs several steps one after the other – IR keys of any remote, variables, scripts and pauses. It is created next to this configurator.": "Ein Makro führt mehrere Schritte nacheinander aus – IR-Tasten beliebiger Fernbedienungen, Variablen, Skripte und Pausen. Es wird neben diesem Konfigurator angelegt.",
+      "Create macro": "Makro anlegen",
+      "Existing macros: %s": "Vorhandene Makros: %s",
+      "Macro „%s“ (%d) created next to this configurator – open it and add steps with „Add step“.": "Makro „%s“ (%d) neben diesem Konfigurator angelegt – öffnen und mit „Schritt hinzufügen“ die Schritte anlegen.",
+      "Name of the macro": "Name des Makros",
+      "New macro": "Neues Makro",
+      "No macros yet.": "Noch keine Makros."
     }
   }
 }

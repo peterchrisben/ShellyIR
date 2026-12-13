@@ -15,6 +15,7 @@ $root = dirname(__DIR__);
 Stub::LoadModule($root . '/ShellyIRController');
 Stub::LoadModule($root . '/ShellyIRFernbedienung');
 Stub::LoadModule($root . '/ShellyIRKonfigurator');
+Stub::LoadModule($root . '/ShellyIRMakro');
 Stub::$echoDebug = getenv('SIM_VERBOSE') === '1';
 
 // --------------------------------------------------------------- Testgerät
@@ -230,8 +231,8 @@ class TestConfigurator extends ShellyIRKonfigurator
     }
 }
 
-$GLOBALS['stub_modules'] = [ShellyIRGuid::REMOTE => 'ShellyIRFernbedienung', ShellyIRGuid::ARCHIVE => 'NoArchive', ShellyIRGuid::CONFIGURATOR => 'ShellyIRKonfigurator'];
-$GLOBALS['stub_create'] = [ShellyIRGuid::CONFIGURATOR => 'TestConfigurator'];
+$GLOBALS['stub_modules'] = [ShellyIRGuid::REMOTE => 'ShellyIRFernbedienung', ShellyIRGuid::ARCHIVE => 'NoArchive', ShellyIRGuid::CONFIGURATOR => 'ShellyIRKonfigurator', ShellyIRGuid::MACRO => 'ShellyIRMakro'];
+$GLOBALS['stub_create'] = [ShellyIRGuid::CONFIGURATOR => 'TestConfigurator', ShellyIRGuid::MACRO => 'ShellyIRMakro'];
 
 /** Zählt Aktualisierungen einer Variable (VM_UPDATE) */
 class UpdateCounter extends IPSModule
@@ -779,10 +780,10 @@ $items = json_decode(SIRF_WizardLinkKeyItems($remote), true);
 check('Seite „Taste“: Auswahl mit allen Tasten', $items[1]['name'] === 'LinkKey' && count($items[1]['options']) === count($codes) && $items[1]['value'] === $kA);
 check('Ungültige Taste → Meldung', SIRF_WizardLinkCheckKey($remote, 999) !== '' && SIRF_WizardLinkCheckKey($remote, $kA) === '');
 $items = (SIRF_WizardLinkCheckKey($remote, $kA) === '' ? json_decode(SIRF_WizardLinkKindItems($remote), true) : []);
-check('Ohne Verknüpfung: kein „Entfernen“', count(end($items)['options']) === 2 && end($items)['value'] === 'variable');
+check('Ohne Verknüpfung: Variable/Skript/Makro, kein „Entfernen“', array_column(end($items)['options'], 'value') === ['variable', 'script', 'macro'] && end($items)['value'] === 'variable');
 $wf = formItem(json_decode((string) file_get_contents($root . '/ShellyIRFernbedienung/form.json'), true)['actions'], 'LinkWizard')['popup'];
 // Skripte des Assistenten dürfen nur Felder der eigenen Seite nutzen (an der Anlage kamen frühere Felder nicht an, Build 9)
-$own = ['key' => ['LinkKey'], 'kind' => ['LinkKind'], 'script' => ['LinkScript'], 'variable' => ['LinkVariable'],
+$own = ['key' => ['LinkKey'], 'kind' => ['LinkKind'], 'script' => ['LinkScript'], 'macro' => ['LinkMacro'], 'variable' => ['LinkVariable'],
     'how' => ['LinkMode', 'LinkValue', 'LinkMin', 'LinkMax', 'LinkText'], 'done' => []];
 $foreign = [];
 foreach ($wf['pages'] as $pg) {
@@ -792,7 +793,7 @@ foreach ($wf['pages'] as $pg) {
     $foreign = array_merge($foreign, array_map(fn ($v) => $pg['name'] . ': ' . $v, array_diff($m[1], ['id'], $own[$pg['name']])));
 }
 check('Assistent: Skripte nutzen nur Felder der eigenen Seite', $foreign === [], implode(', ', $foreign));
-check('Assistent: Seiten key/kind/script/variable/how/done, „Fertig“', array_column($wf['pages'], 'name') === ['key', 'kind', 'script', 'variable', 'how', 'done'] && $wf['closeCaption'] === 'Done');
+check('Assistent: Seiten key/kind/script/variable/how/done, „Fertig“', array_column($wf['pages'], 'name') === ['key', 'kind', 'script', 'macro', 'variable', 'how', 'done'] && $wf['closeCaption'] === 'Done');
 // Boolean umschalten (ohne Aktion → SetValue)
 $light = Stub_CreateVariable(VARIABLETYPE_BOOLEAN, false, 'Licht Wohnzimmer');
 SIRF_WizardLinkCheckKey($remote, $kA);
@@ -848,7 +849,7 @@ check('Skript gestartet mit Taste und Fernbedienung', $run !== null && $run[0] =
 check('Taste-Variable wird trotzdem aktualisiert', IPS_GetVariable(varByIdent($remote, 'Key' . $kD)['id'])['VariableUpdated'] > 0);
 // Entfernen
 $items = (SIRF_WizardLinkCheckKey($remote, $kA) === '' ? json_decode(SIRF_WizardLinkKindItems($remote), true) : []);
-check('Mit Verknüpfung: „Bisher“ und „Entfernen“', count(end($items)['options']) === 3 && str_contains($items[0]['caption'], 'Licht Wohnzimmer'));
+check('Mit Verknüpfung: „Bisher“ und „Entfernen“', count(end($items)['options']) === 4 && str_contains($items[0]['caption'], 'Licht Wohnzimmer'));
 check('Entfernen (Entwurf)', SIRF_WizardLinkKind($remote, 'remove') === '' && !str_contains(Stub::$instances[$remote]->__formFields()['LinkList']['values'], 'Licht Wohnzimmer'));
 $apply();
 check('Referenz abgemeldet', !in_array($light, Stub::$instances[$remote]->__references(), true) && in_array($dim, Stub::$instances[$remote]->__references(), true));
@@ -885,6 +886,123 @@ $old = Stub::CreateInstance('TestRemote', ['RemoteID' => 201], $ctl);
 })->call(Stub::$instances[$old]);
 check('Alte Verknüpfungen (Attribut) werden übernommen', str_contains(json_encode(formItem(json_decode(Stub::Call($old, 'GetConfigurationForm'), true)['elements'], 'LinkList')['values']), (string) $light));
 check('Fehlendes Ziel: Warnung im Log', (bool) preg_grep('/WARNING.*(Dimmer|' . $dim . ')/', array_slice(Stub::$log, -5)) || (bool) preg_grep('/WARNING.*' . $dim . '/', Stub::$log));
+
+echo "12f Makros\n";
+check('Neues Makro: leerer Name abgelehnt', SIRK_AddMacro($cfg, ' ') === false);
+$before = IPS_GetInstanceListByModuleID(ShellyIRGuid::MACRO);
+check('Neues Makro „Kino“ angelegt', SIRK_AddMacro($cfg, 'Kino') === true);
+$m = array_values(array_diff(IPS_GetInstanceListByModuleID(ShellyIRGuid::MACRO), $before))[0] ?? 0;
+check('Makro neben dem Konfigurator, mit Namen', $m > 0 && IPS_GetName($m) === 'Kino' && IPS_GetParent($m) === IPS_GetParent($cfg));
+check('Konfigurator nennt das Makro', str_contains(Stub::$instances[$cfg]->__formFields()['NewMacroResult']['caption'] ?? '', (string) $m));
+check('Ohne Schritte: Start abgelehnt', SIRM_Run($m) === false);
+$mf = json_decode(Stub::Call($m, 'GetConfigurationForm'), true);
+$sw = formItem($mf['actions'], 'StepWizard')['popup'];
+$ownStep = ['kind' => ['StepKind', 'StepPosition'], 'ir' => ['StepKey'], 'variable' => ['StepVariable'],
+    'how' => ['StepMode', 'StepValue', 'StepMin', 'StepMax', 'StepText'], 'script' => ['StepScript'], 'pause' => ['StepSeconds'], 'done' => []];
+$foreign = [];
+foreach ($sw['pages'] as $pg) {
+    preg_match_all('/\$(\w+)/', $pg['items'], $mm);
+    $foreign = array_merge($foreign, array_map(fn ($v) => $pg['name'] . ' items: ' . $v, array_diff($mm[1], ['id'])));
+    preg_match_all('/\$(\w+)/', ($pg['validate'] ?? '') . ' ' . $pg['nextPage'], $mm);
+    $foreign = array_merge($foreign, array_map(fn ($v) => $pg['name'] . ': ' . $v, array_diff($mm[1], ['id'], $ownStep[$pg['name']] ?? [])));
+}
+check('Makro-Assistent: Skripte nutzen nur Felder der eigenen Seite', $foreign === [], implode(', ', $foreign));
+check('Makro-Assistent: „Fertig“, „Weiter“ fügt weiteren Schritt an', $sw['closeCaption'] === 'Done' && end($sw['pages'])['nextPage'] === 'kind');
+$items = json_decode(SIRM_WizardStepKindItems($m), true);
+check('Seite „Art“: IR/Variable/Skript/Warten, Stelle „Am Ende“', array_column($items[0]['options'], 'value') === ['ir', 'variable', 'script', 'pause'] && count($items[1]['options']) === 1);
+check('Seite „Art“: ungültig → Meldung', SIRM_WizardStepKind($m, 'x', -1) !== '');
+// IR-Taste
+SIRM_WizardStepKind($m, 'ir', -1);
+$items = json_decode(SIRM_WizardStepIrItems($m), true);
+check('IR-Tasten aller Fernbedienungen', in_array($remote . ':' . $kA, array_column($items[1]['options'], 'value'), true) && str_contains($items[1]['options'][0]['caption'], '('));
+check('Ungültige Taste → Meldung', SIRM_WizardStepSaveIr($m, '1:2') !== '');
+check('IR-Taste gespeichert (Entwurf)', SIRM_WizardStepSaveIr($m, $remote . ':' . $kA) === '' && count(json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)) === 1);
+check('Seite „Gespeichert“ nennt Schritt und Fernbedienung', str_contains(json_decode(SIRM_WizardStepDoneItems($m), true)[0]['caption'], '(' . $remote . ')'));
+// Pause
+SIRM_WizardStepKind($m, 'pause', -1);
+check('Pause 0 s → Meldung', SIRM_WizardStepSavePause($m, 0) !== '');
+check('Pause 2,5 s', SIRM_WizardStepSavePause($m, 2.5) === '');
+// Variable
+SIRM_WizardStepKind($m, 'variable', -1);
+check('Variable prüfen', SIRM_WizardStepCheckVariable($m, 0) !== '' && SIRM_WizardStepCheckVariable($m, $light) === '');
+$how = json_decode(SIRM_WizardStepHowItems($m), true);
+check('Seite „Aktion“ mit Step-Feldern', $how[1]['name'] === 'StepMode' && str_contains($how[0]['caption'], (string) $light));
+check('Variable einschalten', SIRM_WizardStepSaveVariable($m, 'on', 0, 0, 0, '') === '');
+// Skript
+SIRM_WizardStepKind($m, 'script', -1);
+check('Skript', SIRM_WizardStepSaveScript($m, 0) !== '' && SIRM_WizardStepSaveScript($m, $script) === '');
+// IR-Taste vorne einfügen
+$items = json_decode(SIRM_WizardStepKindItems($m), true);
+check('Stellen: am Ende + vor jedem der 4 Schritte', count($items[1]['options']) === 5);
+SIRM_WizardStepKind($m, 'ir', 0);
+SIRM_WizardStepSaveIr($m, $remote . ':' . $kB);
+$rows = json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true);
+check('Vorne eingefügt: B, A, Pause, Licht, Skript', array_column($rows, 'Type') === ['ir', 'ir', 'pause', 'variable', 'script'] && $rows[0]['Target'] === $kB && $rows[0]['Nr'] === 1);
+// „Änderungen übernehmen“
+$applyMacro = function () use ($m) {
+    $rows = json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'] ?? '[]', true);
+    $fields = array_flip(['Id', 'Type', 'Target', 'Remote', 'Mode', 'Value', 'Min', 'Max', 'Text', 'Seconds']);
+    IPS_SetProperty($m, 'Steps', json_encode(array_map(fn ($r) => array_intersect_key($r, $fields), $rows)));
+    IPS_ApplyChanges($m);
+};
+$applyMacro();
+$refs = (fn () => $this->GetReferenceList())->call(Stub::$instances[$m]);
+check('Referenzen: Fernbedienung, Variable, Skript', in_array($remote, $refs, true) && in_array($light, $refs, true) && in_array($script, $refs, true) && !in_array($kA, $refs, true));
+check('Formular: 5 Schritte mit Nummer und Text', count(formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps')['values']) === 5);
+// Ablauf
+SetValue($light, false);
+FakeShelly::$emitted = [];
+$GLOBALS['stub_scripts_run'] = [];
+check('Start', SIRM_Run($m) === true && GetValue(varByIdent($m, 'Status')['id']) !== '');
+check('Zweiter Start während des Ablaufs ignoriert', SIRM_Run($m) === false);
+Stub::FireTimer($m, 'Step');
+check('Erste IR-Taste gesendet, Abstand vor der zweiten', FakeShelly::$emitted === [$kB] && Stub::$instances[$m]->__timers()['Step']['interval'] === 300);
+Stub::FireTimer($m, 'Step');
+check('Zweite IR-Taste, dann Pause 2,5 s', FakeShelly::$emitted === [$kB, $kA] && Stub::$instances[$m]->__timers()['Step']['interval'] === 2500);
+check('Status zeigt den Schritt', str_contains(GetValue(varByIdent($m, 'Status')['id']), '3'));
+Stub::FireTimer($m, 'Step');
+check('Licht an, Skript mit MACRO gestartet', GetValue($light) === true && ($GLOBALS['stub_scripts_run'][0][1]['MACRO'] ?? '') === 'Kino');
+check('Ende: Status „Bereit“, Timer aus, neu startbar', Stub::$instances[$m]->__timers()['Step']['interval'] === 0 && SIRM_Run($m) === true);
+Stub::FireTimer($m, 'Step');
+Stub::FireTimer($m, 'Step');
+Stub::FireTimer($m, 'Step');
+// Variable „Ausführen“
+FakeShelly::$emitted = [];
+IPS_RequestAction($m, 'Run', 1);
+Stub::FireTimer($m, 'Step');
+check('Variable „Ausführen“ startet das Makro', FakeShelly::$emitted === [$kB]);
+Stub::FireTimer($m, 'Step');
+Stub::FireTimer($m, 'Step');
+// Taste der Fernbedienung → Makro
+SIRF_WizardLinkCheckKey($remote, $kD);
+$items = json_decode(SIRF_WizardLinkMacroItems($remote), true);
+check('Verknüpfen: Makros zur Auswahl', in_array($m, array_column($items[1]['options'], 'value'), true));
+check('Kein Makro → Meldung', SIRF_WizardLinkSaveMacro($remote, 0) !== '');
+check('Taste → Makro', SIRF_WizardLinkSaveMacro($remote, $m) === '' && str_contains(json_decode(SIRF_WizardLinkDoneItems($remote), true)[0]['caption'], 'Kino'));
+$apply();
+check('Makro als Referenz der Fernbedienung', in_array($m, Stub::$instances[$remote]->__references(), true));
+FakeShelly::$emitted = [];
+$press($kD);
+Stub::FireTimer($m, 'Step');
+check('Taste drücken startet das Makro', FakeShelly::$emitted === [$kB]);
+Stub::FireTimer($m, 'Step');
+Stub::FireTimer($m, 'Step');
+// Papierkorb
+$rows = formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps')['values'];
+$Steps = $rows[2];   // Pause
+$id = $m;
+eval(formItem(json_decode(Stub::Call($m, 'GetConfigurationForm'), true)['elements'], 'Steps')['onDelete']);
+check('Papierkorb: Schritt aus dem Entwurf', count(json_decode(Stub::$instances[$m]->__formFields()['Steps']['values'], true)) === 4);
+// Fehlendes Ziel: Warnung, Ablauf läuft weiter
+$tmp = Stub_CreateScript('Weg');
+SIRM_WizardStepKind($m, 'script', 0);
+SIRM_WizardStepSaveScript($m, $tmp);
+$applyMacro();
+unset(Stub::$objects[$tmp]);
+FakeShelly::$emitted = [];
+SIRM_Run($m);
+Stub::FireTimer($m, 'Step');
+check('Fehlendes Skript: Warnung, nächster Schritt läuft', (bool) preg_grep('/WARNING.*Kino/', array_slice(Stub::$log, -6)) && FakeShelly::$emitted === [$kB]);
 
 echo "12c Einrichtungsassistent\n";
 $new = Stub::CreateInstance('TestController', []);

@@ -133,6 +133,7 @@ function IPS_InstanceExists(int $id): bool { return (Stub::$objects[$id]['type']
 function IPS_GetName(int $id): string { return Stub::$objects[$id]['name'] ?? ''; }
 function IPS_SetName(int $id, string $name): bool { Stub::$objects[$id]['name'] = $name; return true; }
 function IPS_GetParent(int $id): int { return Stub::$objects[$id]['parent'] ?? 0; }
+function IPS_SetParent(int $id, int $parent): bool { Stub::$objects[$id]['parent'] = $parent; return true; }
 function IPS_GetObject(int $id): array
 {
     $o = Stub::$objects[$id];

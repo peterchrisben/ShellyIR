@@ -70,6 +70,41 @@
           }
         ]
       }
+    },
+    {
+      "type": "PopupButton",
+      "name": "NewMacro",
+      "caption": "New macro",
+      "popup": {
+        "caption": "New macro",
+        "closeCaption": "Close",
+        "items": [
+          {
+            "type": "Label",
+            "caption": "A macro runs several steps one after the other – IR keys of any remote, variables, scripts and pauses. It is created next to this configurator."
+          },
+          {
+            "type": "Label",
+            "name": "MacroList",
+            "caption": ""
+          },
+          {
+            "type": "ValidationTextBox",
+            "name": "NewMacroName",
+            "caption": "Name of the macro"
+          },
+          {
+            "type": "Button",
+            "caption": "Create macro",
+            "onClick": "SIRK_AddMacro($id, $NewMacroName);"
+          },
+          {
+            "type": "Label",
+            "name": "NewMacroResult",
+            "caption": ""
+          }
+        ]
+      }
     }
   ]
 }

@@ -54,6 +54,12 @@ class ShellyIRKonfigurator extends IPSModule
             ? $this->Translate('No remotes stored in the device yet – learn or import them in the web interface of the device.')
             : $this->T('%d remotes in the device', count($inventory['devices']));
         $form['actions'][0]['values'] = $this->Rows($inventory['devices'], $inventory['codes'] ?? []);
+        foreach ($form['actions'] as &$action) {
+            if (($action['name'] ?? '') === 'NewMacro') {
+                $action['popup']['items'][1]['caption'] = $this->MacroListText();
+            }
+        }
+        unset($action);
         return json_encode(ShellyIRVersion::Append($form));
     }
 
@@ -81,6 +87,36 @@ class ShellyIRKonfigurator extends IPSModule
         $this->UpdateFormField('NewRemoteResult', 'caption', $this->T('„%s“ created – create the instance in the list and learn its keys there.', $name));
         $this->ReloadForm();
         return true;
+    }
+
+    /**
+     * Neues ShellyIR-Makro anlegen – auf ausdrücklichen Knopfdruck, neben dem Konfigurator im Objektbaum.
+     * Die Schritte kommen danach im Makro über „Schritt hinzufügen“.
+     */
+    public function AddMacro(string $Name): bool
+    {
+        $name = trim($Name);
+        if ($name === '') {
+            $this->UpdateFormField('NewMacroResult', 'caption', $this->Translate('Please enter a name.'));
+            return false;
+        }
+        $id = IPS_CreateInstance(ShellyIRGuid::MACRO);
+        IPS_SetName($id, $name);
+        IPS_SetParent($id, IPS_GetParent($this->InstanceID));
+        $this->UpdateFormField('NewMacroResult', 'caption', $this->T('Macro „%s“ (%d) created next to this configurator – open it and add steps with „Add step“.', $name, $id));
+        $this->UpdateFormField('MacroList', 'caption', $this->MacroListText());
+        return true;
+    }
+
+    /** Vorhandene Makros als Text für das Fenster „Neues Makro“. */
+    private function MacroListText(): string
+    {
+        $names = [];
+        foreach (IPS_GetInstanceListByModuleID(ShellyIRGuid::MACRO) as $id) {
+            $names[] = '„' . IPS_GetName($id) . '“ (' . $id . ')';
+        }
+        sort($names, SORT_NATURAL | SORT_FLAG_CASE);
+        return $names === [] ? $this->Translate('No macros yet.') : $this->T('Existing macros: %s', implode(', ', $names));
     }
 
     private function Rows(array $devices, array $codes): array

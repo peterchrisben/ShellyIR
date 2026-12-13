@@ -1,0 +1,12 @@
+{
+  "id": "{C07B4469-47C8-4D9B-93B1-8BBF1ED7B83A}",
+  "name": "ShellyIR Makro",
+  "type": 3,
+  "vendor": "Shelly",
+  "aliases": ["ShellyIR Makro"],
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "SIRM",
+  "url": "https://github.com/peterchrisben/ShellyIR"
+}

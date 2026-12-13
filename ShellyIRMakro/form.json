@@ -1,0 +1,181 @@
+{
+  "elements": [
+    {
+      "type": "Label",
+      "name": "Overview",
+      "caption": ""
+    },
+    {
+      "type": "Label",
+      "caption": "Steps run one after the other. Remove: bin at the end of the row. Like all settings, changes take effect with „Apply changes“."
+    },
+    {
+      "type": "List",
+      "name": "Steps",
+      "caption": "Steps",
+      "rowCount": 10,
+      "add": false,
+      "delete": true,
+      "loadValuesFromConfiguration": false,
+      "onDelete": "SIRM_RemoveStep($id, (string) $Steps['Id']);",
+      "columns": [
+        {
+          "caption": "No.",
+          "name": "Nr",
+          "width": "60px"
+        },
+        {
+          "caption": "Step",
+          "name": "Step",
+          "width": "auto"
+        },
+        {
+          "caption": "Id",
+          "name": "Id",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Type",
+          "name": "Type",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Target",
+          "name": "Target",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Remote",
+          "name": "Remote",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Mode",
+          "name": "Mode",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Value",
+          "name": "Value",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Min",
+          "name": "Min",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Max",
+          "name": "Max",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Text",
+          "name": "Text",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        },
+        {
+          "caption": "Seconds",
+          "name": "Seconds",
+          "width": "80px",
+          "visible": false,
+          "save": true
+        }
+      ],
+      "values": []
+    }
+  ],
+  "actions": [
+    {
+      "type": "RowLayout",
+      "items": [
+        {
+          "type": "PopupButton",
+          "name": "StepWizard",
+          "caption": "Add step",
+          "popup": {
+            "caption": "Add step",
+            "closeCaption": "Done",
+            "pages": [
+              {
+                "name": "kind",
+                "caption": "What should happen?",
+                "items": "return json_decode(SIRM_WizardStepKindItems($id), true);",
+                "validate": "return SIRM_WizardStepKind($id, $StepKind ?? '', (int) ($StepPosition ?? -1));",
+                "nextPage": "return $StepKind ?? 'ir';"
+              },
+              {
+                "name": "ir",
+                "caption": "IR key",
+                "items": "return json_decode(SIRM_WizardStepIrItems($id), true);",
+                "validate": "return SIRM_WizardStepSaveIr($id, (string) ($StepKey ?? ''));",
+                "nextPage": "done"
+              },
+              {
+                "name": "variable",
+                "caption": "Variable",
+                "items": "return json_decode(SIRM_WizardStepVariableItems($id), true);",
+                "validate": "return SIRM_WizardStepCheckVariable($id, $StepVariable ?? 0);",
+                "nextPage": "how"
+              },
+              {
+                "name": "how",
+                "caption": "Action",
+                "items": "return json_decode(SIRM_WizardStepHowItems($id), true);",
+                "validate": "return SIRM_WizardStepSaveVariable($id, $StepMode ?? '', $StepValue ?? 0, $StepMin ?? 0, $StepMax ?? 0, $StepText ?? '');",
+                "nextPage": "done"
+              },
+              {
+                "name": "script",
+                "caption": "Script",
+                "items": "return json_decode(SIRM_WizardStepScriptItems($id), true);",
+                "validate": "return SIRM_WizardStepSaveScript($id, $StepScript ?? 0);",
+                "nextPage": "done"
+              },
+              {
+                "name": "pause",
+                "caption": "Wait",
+                "items": "return json_decode(SIRM_WizardStepPauseItems($id), true);",
+                "validate": "return SIRM_WizardStepSavePause($id, (float) ($StepSeconds ?? 0));",
+                "nextPage": "done"
+              },
+              {
+                "name": "done",
+                "caption": "Saved",
+                "items": "return json_decode(SIRM_WizardStepDoneItems($id), true);",
+                "nextPage": "kind"
+              }
+            ]
+          }
+        },
+        {
+          "type": "Button",
+          "caption": "Run now",
+          "onClick": "IPS_RequestAction($id, 'Run', 1);"
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "caption": "„Run now“ runs the saved steps – apply changes first."
+    }
+  ]
+}

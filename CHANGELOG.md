@@ -2,6 +2,17 @@
 
 ## Version 1.0
 
+### Build 17 (13.12.2026)
+
+#### Neu
+- Neue Instanz **ShellyIR Makro**: Ablauf aus mehreren Schritten – IR-Tasten beliebiger Fernbedienungen (auch verschiedener Controller), Variable ändern, Skript starten, Warten. Assistent „Schritt hinzufügen“ (mit Einfügestelle), Liste „Schritte“ mit Papierkorb, gilt mit „Änderungen übernehmen“. Start über die Variable „Ausführen“, `SIRM_Run`, eine Tasten-Verknüpfung oder „Jetzt ausführen“. Läuft im Hintergrund, zweiter Start während des Ablaufs wird ignoriert, Variable „Status“.
+- Konfigurator: „Neues Makro“.
+- Tasten verknüpfen: „Makro starten“ – alle Makros zur Auswahl.
+- Fernbedienung: `SIRF_SendCode` und `SIRF_GetKeys`.
+
+#### Geändert
+- Verknüpfungen und Makro-Schritte nutzen dieselben Aktionen (gemeinsamer Baustein).
+
 ### Build 16 (12.12.2026)
 
 #### Geändert

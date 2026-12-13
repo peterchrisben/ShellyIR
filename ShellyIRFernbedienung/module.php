@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../libs/ShellyIRCommon.php';
+require_once __DIR__ . '/../libs/ShellyIRActions.php';
 require_once __DIR__ . '/../libs/ShellyIRLinks.php';
 
 /*
@@ -224,6 +225,26 @@ class ShellyIRFernbedienung extends IPSModule
         }
         $this->LogMessage($this->T('Key „%s“ not found on remote %s', $Name, $this->RemoteName()), KL_WARNING);
         return false;
+    }
+
+    /** Taste über ihre Code-ID senden (z. B. aus einem ShellyIR-Makro). Unabhängig von „Senden erlauben“. */
+    public function SendCode(int $Code): bool
+    {
+        if (!isset($this->Remote()['keys'][(string) $Code])) {
+            $this->LogMessage($this->T('Key %d not found on remote %s', $Code, $this->RemoteName()), KL_WARNING);
+            return false;
+        }
+        return $this->Emit($Code, false);
+    }
+
+    /** Tasten dieser Fernbedienung als JSON: {"<Code-ID>": "<Name>"} – z. B. für die Auswahl im Makro. */
+    public function GetKeys(): string
+    {
+        $keys = [];
+        foreach ($this->Remote()['keys'] ?? [] as $code => $key) {
+            $keys[(string) $code] = (string) $key['name'];
+        }
+        return (string) json_encode($keys);
     }
 
     /** Fernbedienung und Tasten neu vom Controller holen und die Variablen anpassen. */

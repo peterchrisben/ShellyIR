@@ -6,7 +6,7 @@ Bindet den **Shelly IR Controller Gen4** in Symcon ein – lokal im Heimnetz, oh
 - Gespeicherte Tasten lassen sich aus Symcon senden (Fernseher, Soundbar, Klimaanlage …).
 - Jede Fernbedienung ist eine eigene Instanz mit einer Variable je Taste.
 
-Aktuelle Version: 1.0 (Build 16)
+Aktuelle Version: 1.0 (Build 17)
 
 ## Voraussetzungen
 
@@ -20,6 +20,7 @@ Aktuelle Version: 1.0 (Build 16)
 | **ShellyIR Controller** | Verbindung zum Gerät (WebSocket über einen Client Socket). Empfängt die Tastendrücke, liest die Liste der Fernbedienungen und sendet Tasten. |
 | **ShellyIR Konfigurator** | Zeigt alle im Gerät gespeicherten Fernbedienungen und legt sie per Klick als Instanz an. |
 | **ShellyIR Fernbedienung** | Eine Fernbedienung mit einer Variable je Taste und der Variable „Letzte Taste“. |
+| **ShellyIR Makro** | Ein Ablauf aus mehreren Schritten: IR-Tasten beliebiger Fernbedienungen, Variablen, Skripte, Pausen. |
 
 ## Einrichtung
 
@@ -62,15 +63,30 @@ Eine **neue, leere Fernbedienung** (z. B. für eine alte Fernbedienung, die als 
 Damit eine Taste direkt etwas auslöst, braucht es kein Ereignis: **„Tasten verknüpfen“** in der Fernbedienung öffnet einen Assistenten.
 
 1. **Taste** wählen – vorgewählt ist die nächste nach der zuletzt verknüpften.
-2. **Was soll passieren?** – Variable ändern oder Skript starten (bei einer bestehenden Verknüpfung auch „Verknüpfung entfernen“).
+2. **Was soll passieren?** – Variable ändern, Skript starten oder Makro starten (bei einer bestehenden Verknüpfung auch „Verknüpfung entfernen“).
 3. **Skript:** Skript wählen – fertig. Das Skript bekommt in `$_IPS` die Werte `REMOTE` (Name der Fernbedienung), `KEY` (Name der Taste), `CODE` (Code-ID) und `INSTANCE` (ID der Fernbedienungs-Instanz).
 4. **Variable:** Variable wählen, dann je nach Typ:
    - Boolean (z. B. Licht): Umschalten, Einschalten oder Ausschalten
    - Integer/Float (z. B. Dimmer, Szene): Wert setzen, schrittweise hoch oder runter – mit Unter- und Obergrenze
    - String: Text setzen
-5. **„Weiter“** verknüpft die nächste Taste, **„Fertig“** beendet.
+5. **Makro:** eines der vorhandenen ShellyIR-Makros wählen – fertig (siehe „Makros“).
+6. **„Weiter“** verknüpft die nächste Taste, **„Fertig“** beendet.
 
 Alle Verknüpfungen stehen in der Liste **„Verknüpfungen“** – mit Name und ID des Ziels, z. B. „Licht Wohnzimmer“ (12345) umschalten. Entfernen geht mit dem Papierkorb am Zeilenende, ändern über „Tasten verknüpfen“. Wie alle Einstellungen gelten neue, geänderte und entfernte Verknüpfungen erst mit **„Änderungen übernehmen“**; „Verwerfen“ nimmt sie zurück. Hat die Ziel-Variable eine Aktion (z. B. ein KNX-Licht), schaltet das Modul über die Aktion – das Gerät schaltet also wirklich. Ziele werden als Referenz angemeldet: Symcon warnt, bevor ein verknüpftes Skript oder eine verknüpfte Variable gelöscht wird. Fehlt ein Ziel, steht beim Drücken eine Warnung im Meldungsfenster. Die Tasten-Variable wird weiterhin bei jedem Druck aktualisiert, eigene Ereignisse funktionieren also weiter.
+
+## Makros
+
+Ein Makro führt mehrere Schritte nacheinander aus, z. B. „Kino“: Licht auf 20 %, Rollo runter, TV an, 3 s warten, HDMI 2, Soundbar an. Eine Taste der Fernbedienung löst genau eine Sache aus – für Abläufe gibt es das Makro.
+
+- **Anlegen:** im Konfigurator **„Neues Makro“** – das Makro entsteht neben dem Konfigurator im Objektbaum (oder wie jede Instanz über „Instanz hinzufügen“ → „ShellyIR Makro“).
+- **Schritte:** im Makro **„Schritt hinzufügen“**. Der Assistent fragt, was der Schritt tun soll und an welcher Stelle er eingefügt wird:
+  - **IR-Taste senden** – jede Taste jeder ShellyIR-Fernbedienung, auch von verschiedenen Shelly IR Controllern
+  - **Variable ändern** – wie bei den Verknüpfungen (umschalten, ein/aus, Wert setzen, schrittweise hoch/runter, Text)
+  - **Skript starten** – das Skript bekommt `MACRO` (Name) und `INSTANCE` in `$_IPS`
+  - **Warten** – 0,1 bis 3600 Sekunden
+- Die Liste **„Schritte“** zeigt alle Schritte mit Nummer und Ziel samt ID; entfernen mit dem Papierkorb. Ändern: Schritt entfernen und an der gewünschten Stelle neu einfügen. Wie alle Einstellungen gilt das erst mit **„Änderungen übernehmen“**.
+- **Starten:** Variable **„Ausführen“** (Visualisierung, Szenen), `SIRM_Run`, eine Verknüpfung „Makro starten“ in einer Fernbedienung oder „Jetzt ausführen“ im Formular.
+- Die Schritte laufen im Hintergrund ab, Symcon wartet nicht darauf. Zwischen zwei IR-Tasten direkt hintereinander liegen automatisch 0,3 s, damit das Gerät mitkommt. Läuft das Makro schon, wird ein weiterer Start ignoriert. Die Variable **„Status“** zeigt den laufenden Schritt bzw. wann das Makro zuletzt lief. Schlägt ein Schritt fehl (z. B. Ziel gelöscht), steht eine Warnung im Meldungsfenster und der nächste Schritt läuft trotzdem.
 
 ## Tasten senden
 
@@ -93,9 +109,13 @@ SIR_SendCode(23456 /* Controller */, 235);          // Taste nach ID im Gerät
 | `SIRF_SendKey(int $FernbedienungID, string $Name): bool` | Taste nach Namen senden (unabhängig von „Senden erlauben“) |
 | `SIRF_Refresh(int $FernbedienungID): bool` | Tasten neu aus dem Gerät lesen und Variablen anpassen |
 | `SIR_GetConnectionLog(int $ControllerID): string` | Verbindungsprotokoll als Text |
+| `SIRF_SendCode(int $FernbedienungID, int $CodeID): bool` | Taste über ihre Code-ID senden |
+| `SIRF_GetKeys(int $FernbedienungID): string` | Tasten als JSON `{"<Code-ID>": "<Name>"}` |
 | `SIRK_AddRemote(int $KonfiguratorID, string $Name): bool` | Neue, leere Fernbedienung im Gerät anlegen |
+| `SIRK_AddMacro(int $KonfiguratorID, string $Name): bool` | Neues ShellyIR-Makro anlegen |
+| `SIRM_Run(int $MakroID): bool` | Makro starten (false, wenn es schon läuft oder keine Schritte hat) |
 
-Die Funktionen `SIR_Wizard…` und `SIRF_Wizard…` gehören zu den Assistenten und sind nicht für eigene Skripte gedacht.
+Die Funktionen `SIR_Wizard…`, `SIRF_Wizard…`, `SIRF_RemoveLink`, `SIRM_Wizard…` und `SIRM_RemoveStep` gehören zu den Assistenten und sind nicht für eigene Skripte gedacht.
 
 ## Änderungen im Gerät
 
