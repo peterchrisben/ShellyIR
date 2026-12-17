@@ -644,49 +644,33 @@ $reject();
 check('Nach erfolgreicher Anmeldung beginnt die Zählung neu (30 s)', Stub::$objects[$ctl2]['status'] === 203
     && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 30000);
 
-echo "11a Gerät nimmt nur nc als Zahl an (an der Anlage 17.12.2026)\n";
-// Gerät wertet die Anmeldung wie ein echtes aus: Antwort 2 (nc als Text) abgelehnt, Antwort 4 (nc als Zahl) angenommen
-$answer = function (array $frame) use ($ctl2, $challenge): void {
-    $auth = $frame['json']['auth'] ?? null;
-    $ok = is_array($auth) && is_int($auth['nc']) && FakeShelly::WsAuthOk($auth);
-    feed($ctl2, FakeShelly::Frame(json_encode($ok ? ['id' => $frame['json']['id'], 'result' => []]
-        : ['id' => $frame['json']['id'], 'error' => ['code' => 401, 'message' => $challenge]])));
-};
-$login = function () use ($ctl2, $challenge, $answer): array {
-    connect($ctl2);
-    $n = count(Stub::$instances[$ctl2]->sentToParent);
-    feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
-    $ids = [];
-    for ($i = 0; $i < 3; $i++) {
-        $frames = array_values(array_filter(sentFrames($ctl2, $n), fn ($f) => isset($f['json']['auth'])));
-        if (count($frames) === count($ids)) {
-            break;
-        }
-        $frame = $frames[count($ids)];
-        $ids[] = $frame['json']['id'];
-        $answer($frame);
-    }
-    return $ids;
-};
+echo "11a Nonce mit „/“ (an der Anlage 17.12.2026: jede zweite Anmeldung abgelehnt)\n";
+// Das Gerät liest „\/“ in der Anmeldung nicht als „/“. Nachbau: Nonce wird roh aus dem gesendeten Text gelesen.
+$slashNonce = 'ZRJKwwVvwM7c2iNr+TWuzm8ZKVtg+6y91/BRz57/dRxaaLzMnN6zLbPcKAA=';
+$slashChallenge = json_encode(['auth_type' => 'digest', 'nonce' => $slashNonce, 'realm' => 'shellyirg4-98c37711cfe8', 'algorithm' => 'SHA-256'], JSON_UNESCAPED_SLASHES);
 (function () {
     $this->SetBuffer('WSPass', '');
     $this->SetBuffer('AuthRetry', '');
     $this->SetBuffer('AuthSince', '');
-    $this->WriteAttributeString('GoodNc', '');
 })->call(Stub::$instances[$ctl2]);
 IPS_ApplyChanges($ctl2);
-$ids = $login();
-check('Erste Anmeldung: Schreibweise 2 abgelehnt, 4 angenommen', $ids === [2, 4] && Stub::$objects[$ctl2]['status'] === 102, json_encode($ids));
-check('Schreibweise gemerkt', Stub::$instances[$ctl2]->__attrs()['GoodNc'] === 'num');
+connect($ctl2);
+$n = count(Stub::$instances[$ctl2]->sentToParent);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $slashChallenge]])));
+$frames = array_values(array_filter(sentFrames($ctl2, $n), fn ($f) => isset($f['json']['auth'])));
+$raw = $frames[0]['payload'] ?? '';
+$rawNonce = preg_match('/"nonce":"([^"]*)"/', $raw, $m) ? $m[1] : '';
+$auth = $frames[0]['json']['auth'] ?? [];
+$auth['nonce'] = $rawNonce;   // so liest es das Gerät
+check('Nonce mit „/“ unverändert gesendet, Anmeldung gültig', count($frames) === 1 && $rawNonce === $slashNonce && FakeShelly::WsAuthOk($auth), $raw);
+feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
+check('Angemeldet mit einem Versuch', Stub::$objects[$ctl2]['status'] === 102);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 5, 'error' => ['code' => 401, 'message' => $challenge]])));
 check('401 auf eine andere Anfrage: Verbindung bleibt (Build 23: Neuaufbau in Schleife)', Stub::$objects[$ctl2]['status'] === 102
     && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 0);
-(function () {
-    $this->SetBuffer('WSPass', '');
-})->call(Stub::$instances[$ctl2]);
-IPS_ApplyChanges($ctl2);
-$ids = $login();
-check('Nächste Anmeldung: gleich die richtige Schreibweise, kein Fehlversuch', $ids === [4] && Stub::$objects[$ctl2]['status'] === 102, json_encode($ids));
+$n = count(Stub::$instances[$ctl2]->sentToParent);
+Stub::FireTimer($ctl2, 'KeepAlive');
+check('Alles ans Gerät ohne „\/“', !str_contains(implode('', array_column(sentFrames($ctl2, $n), 'payload')), '\\/'));
 
 echo "11b Gerät sperrt Anmeldungen (429)\n";
 // An der Anlage 17.12.2026: Antwort 2 = Fehler 429, Modul blieb danach hängen
@@ -697,7 +681,7 @@ IPS_ApplyChanges($ctl2);
 connect($ctl2);
 $logBefore = count(Stub::$log);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
-feed($ctl2, FakeShelly::Frame(json_encode(['id' => 4, 'error' => ['code' => 429, 'message' => 'Too Many Requests']])));
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 2, 'error' => ['code' => 429, 'message' => 'Too Many Requests']])));
 $log = implode("\n", array_slice(Stub::$log, $logBefore));
 check('429: Status „Gerät sperrt Anmeldungen“, Warnung, nächster Versuch in 5,5 min', Stub::$objects[$ctl2]['status'] === 204
     && str_contains($log, '[WARNING]') && !str_contains($log, '[ERROR]') && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 330000, $log);
@@ -716,7 +700,7 @@ check('Senden während der Sperre: Gerät wird nicht angefragt', SIR_SendCode($c
 connect($ctl2);
 $logBefore = count(Stub::$log);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
-feed($ctl2, FakeShelly::Frame('{"id":4,"result":{}}'));
+feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
 $log = implode("\n", array_slice(Stub::$log, $logBefore));
 check('Sperre vorbei: angemeldet, „wieder verbunden“ (lila)', Stub::$objects[$ctl2]['status'] === 102 && str_contains($log, '[NOTIFY]'), $log);
 check('Überblick ohne Sperre', preg_match('/(gesperrt|blocked)/', Stub::$instances[$ctl2]->__formFields()['Overview']['caption'] ?? '') === 0);
@@ -730,15 +714,11 @@ check('429 ohne Anmeldedaten (Gerät ausgelastet): kurz warten, keine Sperre', S
     && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 10000);
 connect($ctl2);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
-feed($ctl2, FakeShelly::Frame('{"id":4,"result":{}}'));
+feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
 check('Danach wieder angemeldet', Stub::$objects[$ctl2]['status'] === 102);
-// weitere Prüfungen mit einem Gerät, das die Schreibweise 2 annimmt
-(function () {
-    $this->WriteAttributeString('GoodNc', '');
-})->call(Stub::$instances[$ctl2]);
 $txt = SIR_GetConnectionLog($ctl2);
 check('Protokoll als Text: Version, Controller, Einträge, älteste oben, ohne Passwort', str_starts_with($txt, 'ShellyIR ') && substr_count($txt, "\n") > 8
-    && !str_contains($txt, 'geheim') && preg_match('/\((Antwort|answer) [24]\)/', $txt) === 1);
+    && !str_contains($txt, 'geheim') && (str_contains($txt, '(Antwort 2)') || str_contains($txt, '(answer 2)')));
 $btn = array_values(array_filter($panel['items'][2]['items'] ?? [], fn ($b) => isset($b['download'])))[0] ?? null;
 check('Knopf „Herunterladen“ liefert Data-URL', $btn !== null && str_ends_with($btn['download'], '.txt') && str_contains($btn['onClick'], 'data:text/plain'));
 IPS_RequestAction($ctl2, 'ClearLog', 0);
@@ -747,10 +727,9 @@ IPS_SetProperty($ctl2, 'Password', 'falsch');
 IPS_ApplyChanges($ctl2);
 connect($ctl2);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+$n = count(Stub::$instances[$ctl2]->sentToParent);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 2, 'error' => ['code' => 401, 'message' => $challenge]])));
-check('Zweite Schreibweise versucht (id 4), noch kein Fehler', Stub::$objects[$ctl2]['status'] !== 202);
-feed($ctl2, FakeShelly::Frame(json_encode(['id' => 4, 'error' => ['code' => 401, 'message' => $challenge]])));
-check('Falsches Passwort: Status „Passwort falsch“', Stub::$objects[$ctl2]['status'] === 202);
+check('Falsches Passwort: nach einem Versuch Status „Passwort falsch“, kein zweiter Versuch', Stub::$objects[$ctl2]['status'] === 202 && sentFrames($ctl2, $n) === []);
 check('SIR_SendCode mit falschem Passwort scheitert', SIR_SendCode($ctl2, 235) === false);
 FakeShelly::$password = '';
 

@@ -2,6 +2,14 @@
 
 ## Version 1.0
 
+### Build 25 (17.12.2026)
+
+#### Behoben
+- Controller: Ursache der abgelehnten Anmeldungen gefunden. Die Nonce des Geräts enthält oft ein „/“; PHP schreibt es im JSON als „\/“, und das Gerät erkennt die Nonce dann nicht wieder – etwa jede zweite Anmeldung wurde abgelehnt („Gerät lehnt das Passwort ab“, nachts nach einer Störung, und über Wiederholungen bis zur Sperre 429). Alles, was ans Gerät geht, wird jetzt ohne „\/“ geschrieben. Die Anmeldung klappt damit beim ersten Versuch.
+
+#### Geändert
+- Controller: nur noch ein Anmeldeversuch je Verbindung (die zweite Schreibweise und das Merken aus Build 24 sind überflüssig und entfallen) – ein falsches Passwort kostet beim Gerät so nur einen Fehlversuch.
+
 ### Build 24 (17.12.2026)
 
 #### Behoben

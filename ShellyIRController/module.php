@@ -40,7 +40,10 @@ class ShellyIRController extends IPSModule
     private const AUTH_RETRY_LATE_SECONDS = 300;
     private const AUTH_LOCK_SECONDS = 330;   // Gerät sperrt Anmeldungen (429): so lange keinen Versuch mehr (Gerät: 5 min)
     private const NONCE_BUSY_SECONDS = 10;   // Gerät hat gerade keinen Platz für eine neue Anmeldung (429 ohne Anmeldedaten)
-    private const CONN_LOG_MAX = 40;        // Einträge im Verbindungsprotokoll
+    private const CONN_LOG_MAX = 40;
+    // JSON ans Gerät: „/“ nicht als „\/“ schreiben (PHP-Standard). Das Gerät liest „\/“ in der Anmeldung nicht als „/“ –
+    // jede Nonce mit „/“ (etwa die Hälfte) wurde abgelehnt (an der Anlage 17.12.2026, Debug-Mitschnitt).
+    private const JSON_DEVICE = JSON_UNESCAPED_SLASHES;        // Einträge im Verbindungsprotokoll
 
     public function Create()
     {
@@ -55,7 +58,6 @@ class ShellyIRController extends IPSModule
         // Verbindungsprotokoll (übersteht Modul-Updates) und Merker, mit welchem Passwort die Anmeldung zuletzt ging
         $this->RegisterAttributeString('ConnLog', '[]');
         $this->RegisterAttributeString('GoodPass', '');
-        $this->RegisterAttributeString('GoodNc', '');   // Schreibweise von nc, mit der die Anmeldung zuletzt ging (hex/num)
 
         $this->RegisterTimer('Connect', 0, 'IPS_RequestAction($_IPS["TARGET"], "Connect", "");');
         $this->RegisterTimer('KeepAlive', 0, 'IPS_RequestAction($_IPS["TARGET"], "KeepAlive", "");');
@@ -683,20 +685,20 @@ class ShellyIRController extends IPSModule
     private function SendHello(int $id): void
     {
         // Sys.GetConfig ist geschützt: Antwortet das Gerät, ist Symcon angemeldet (Shelly.GetDeviceInfo wäre es nicht).
-        // id 1 ohne Anmeldung, id 2 und 4 mit Anmeldung (zwei Schreibweisen von nc)
+        // id 1 ohne Anmeldung, id 2 mit Anmeldung
         $this->SetBuffer('Login', (string) $id);   // nur die Antwort auf genau diese Anfrage zählt
         $this->ConnLog($this->T('Login request %d sent', $id));
         $request = ['id' => $id, 'src' => $this->Source(), 'method' => 'Sys.GetConfig'];
         if ($id > 1) {
             $request['auth'] = json_decode($this->GetBuffer('WSAuth'), true);
         }
-        $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode($request)));
+        $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode($request, self::JSON_DEVICE)));
     }
 
     private function HandleResponse(array $message, string $raw): void
     {
         $id = (int) $message['id'];
-        if (($id === 1 || $id === 2 || $id === 4) && (string) $id !== $this->GetBuffer('Login')) {
+        if (($id === 1 || $id === 2) && (string) $id !== $this->GetBuffer('Login')) {
             // Antwort auf eine ältere Anmeldung (z. B. vor einem Neuaufbau) – darf die laufende nicht stören
             $this->ConnLog($this->T('Answer %d ignored (no login running)', $id));
             return;
@@ -706,25 +708,19 @@ class ShellyIRController extends IPSModule
             $this->SendDebug('Antwort ' . $id, self::Shorten($raw), 0);
             $this->ConnLog($this->T('Answer %d: error %d', $id, $code));
             $challenge = (string) ($message['error']['message'] ?? '');
-            if ($code === 429 && ($id === 1 || $id === 2 || $id === 4)) {
+            if ($code === 429 && ($id === 1 || $id === 2)) {
                 $this->LoginThrottled($id === 1);
             } elseif ($code === 401 && $id === 1) {
-                // Zuerst die Schreibweise, mit der es zuletzt ging (an der Anlage 17.12.2026: nur nc als Zahl) –
-                // jeder abgelehnte Versuch zählt beim Gerät als Fehlversuch
-                $this->SetBuffer('LoginTries', '1');
-                $this->AnswerWebSocketChallenge($challenge, $this->ReadAttributeString('GoodNc') === 'num');
-            } elseif ($code === 401 && ($id === 2 || $id === 4) && $this->GetBuffer('LoginTries') === '1') {
-                // Andere Schreibweise versuchen, bevor die Anmeldung als abgelehnt gilt
-                $this->SetBuffer('LoginTries', '2');
-                $this->AnswerWebSocketChallenge($challenge, $id === 2);
-            } elseif ($code === 401 && ($id === 2 || $id === 4)) {
+                $this->AnswerWebSocketChallenge($challenge);
+            } elseif ($code === 401 && $id === 2) {
+                // Ein Versuch je Verbindung: jeder abgelehnte zählt beim Gerät als Fehlversuch
                 $this->LoginRejected();
             }
             // 401 auf andere Anfragen (z. B. geschützte Methode ohne Anmeldedaten) ist keine abgelehnte Anmeldung
             // – die Verbindung bleibt (Build 23 baute sie dann neu auf und sammelte so Fehlversuche bis zur Sperre)
             return;
         }
-        if ($id === 1 || $id === 2 || $id === 4) {
+        if ($id === 1 || $id === 2) {
             // Verbunden und angemeldet
             $this->SetBuffer('Login', '');
             $this->SetBuffer('WSPass', $this->PasswordHash());
@@ -738,10 +734,6 @@ class ShellyIRController extends IPSModule
             $this->ConnLog($this->T('Logged in (answer %d)', $id));
             if ($this->ReadAttributeString('GoodPass') !== $this->PasswordHash()) {
                 $this->WriteAttributeString('GoodPass', $this->PasswordHash());
-            }
-            $goodNc = $id === 4 ? 'num' : 'hex';
-            if ($id !== 1 && $this->ReadAttributeString('GoodNc') !== $goodNc) {
-                $this->WriteAttributeString('GoodNc', $goodNc);
             }
             $this->SendDebug('Verbunden', self::Shorten($raw), 0);
             $this->SendDeviceInfoRequest();
@@ -925,11 +917,11 @@ class ShellyIRController extends IPSModule
     /** Geräteangaben (Name, Kennung, Firmware) – nicht geschützt, dient auch als Lebenszeichen. */
     private function SendDeviceInfoRequest(): void
     {
-        $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode(['id' => 3, 'src' => $this->Source(), 'method' => 'Shelly.GetDeviceInfo'])));
+        $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode(['id' => 3, 'src' => $this->Source(), 'method' => 'Shelly.GetDeviceInfo'], self::JSON_DEVICE)));
     }
 
     /** 401 über den WebSocket: Anmeldung nach Shelly-Doku (ha2 = SHA256("dummy_method:dummy_uri")). */
-    private function AnswerWebSocketChallenge(string $challenge, bool $numericNc): void
+    private function AnswerWebSocketChallenge(string $challenge): void
     {
         $password = $this->ReadPropertyString('Password');
         if ($password === '') {
@@ -943,10 +935,10 @@ class ShellyIRController extends IPSModule
             $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
             return;
         }
-        // cnonce muss eine Zahl sein (als Text abgelehnt: Build 1, „Passwort falsch“ bei richtigem Passwort).
-        // nc: ab Firmware 2.0 Text aus 8 Hex-Ziffern; ältere Firmware schickt nc als Zahl mit und erwartet sie so zurück.
+        // cnonce als Zahl, nc als Text aus 8 Hex-Ziffern (Firmware 2.0+). Die Nonce enthält oft „/“ – sie muss
+        // unverändert zurück (JSON_DEVICE), sonst lehnt das Gerät ab (Build 1–24 bei jeder zweiten Anmeldung).
         $cnonce = random_int(100000000, 999999999);
-        $nc = ($numericNc || isset($c['nc'])) ? (int) ($c['nc'] ?? 1) : '00000001';
+        $nc = '00000001';
         $ha1 = hash('sha256', 'admin:' . $c['realm'] . ':' . $password);
         $ha2 = hash('sha256', 'dummy_method:dummy_uri');
         $this->SetBuffer('WSAuth', (string) json_encode([
@@ -958,8 +950,8 @@ class ShellyIRController extends IPSModule
             'response'  => hash('sha256', $ha1 . ':' . $c['nonce'] . ':' . $nc . ':' . $cnonce . ':auth:' . $ha2),
             'algorithm' => 'SHA-256'
         ]));
-        $this->SendDebug('Anmeldung', 'Anmeldung mit Passwort (nc ' . json_encode($nc) . ')', 0);
-        $this->SendHello($numericNc ? 4 : 2);
+        $this->SendDebug('Anmeldung', 'Anmeldung mit Passwort', 0);
+        $this->SendHello(2);
     }
 
     /** Lebenszeichen: kleine Anfrage schicken; bleibt jede Antwort aus, Verbindung neu aufbauen. */
@@ -1282,7 +1274,7 @@ class ShellyIRController extends IPSModule
             $frame['params'] = $params;
         }
         $url = 'http://' . $host . '/rpc';
-        $body = (string) json_encode($frame);
+        $body = (string) json_encode($frame, self::JSON_DEVICE);
         $res = $this->HttpPost($url, $body, [], $timeout);
         if ($res['code'] === 429) {
             return ['ok' => false, 'result' => null, 'err' => 'busy', 'msg' => ''];

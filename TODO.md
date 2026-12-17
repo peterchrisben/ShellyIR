@@ -26,6 +26,8 @@
 
 | Passwort nach Störung | Gerät kurz vom Strom (oder nachts abwarten): keine rote Meldung „Gerät lehnt das Passwort ab“ mehr; im Verbindungsprotokoll ggf. „Anmeldung abgelehnt … neuer Versuch in …“, dann „Angemeldet“ und „Gerät läuft seit …“ (Build 23) | bei nächster Störung | offen |
 
+| Anmeldung beim ersten Versuch | Shelly mehrmals ≥ 10 s vom Strom: im Verbindungsprotokoll jedes Mal „Anmeldung 1“ → Fehler 401 → „Anmeldung 2“ → „Angemeldet (Antwort 2)“, nie „Anmeldung abgelehnt“ (Build 25) | sofort | offen |
+
 | Sperre (429) | Gerät gesperrt: Status „Gerät sperrt Anmeldungen“, Überblick „gesperrt bis …“, nach 5½ min von selbst angemeldet und „wieder verbunden“ (lila); Shelly neu starten hebt die Sperre auf (Build 24) | bei nächster Sperre | offen |
 
 | Makro-Bearbeitung | Pause zwischen Schritten 1 s, neuer Schritt bekommt 1 s; Schritt per Drag & Drop verschieben → Übernehmen → Reihenfolge beim Ausführen; Bearbeiten-Symbol: Taste, Variable/Wert, Pause ändern; Konfigurator zeigt Makros (Build 18) | sofort | offen |
