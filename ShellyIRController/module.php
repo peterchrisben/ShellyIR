@@ -19,6 +19,7 @@ class ShellyIRController extends IPSModule
     private const STATUS_PASSWORD_MISSING = 201;
     private const STATUS_PASSWORD_WRONG = 202;
     private const STATUS_CONNECTING = 203;
+    private const STATUS_LOCKED = 204;
 
     private const ALIVE_SECONDS = 60;       // so oft fragt der Controller nach, ob das Gerät noch antwortet
     private const STALE_SECONDS = 150;      // ohne Lebenszeichen gilt die Verbindung danach als gestört
@@ -29,12 +30,16 @@ class ShellyIRController extends IPSModule
     private const LEARN_TIMEOUT_MAX = 30;   // Anlernen: höchstens so lange (Sekunden) auf eine Taste warten
     private const FRAME_GAP_US = 60000;     // Pause, ab der ein Rohsignal als „nächste Wiederholung“ gilt (µs)
     private const TIMINGS_MAX = 1024;       // mehr Werte nimmt IRDevice.StoreCode nicht an
-    // Anmeldung abgelehnt, obwohl dasselbe Passwort vorher ging (z. B. Gerät startet gerade neu oder hat seine Uhr
-    // noch nicht gestellt): Pausen bis zum nächsten Versuch. Erst nach AUTH_GRACE_SECONDS Ablehnung am Stück gilt
-    // das Passwort als falsch, danach wird seltener weiter versucht (heilt sich selbst, sobald das Gerät wieder annimmt).
-    private const AUTH_RETRY_STEPS = [5, 10, 20, 30, 60];
+    // Anmeldung abgelehnt, obwohl dasselbe Passwort vorher ging: Pausen bis zum nächsten Versuch. Jeder abgelehnte
+    // Versuch zählt beim Gerät als Fehlversuch (Schutz gegen Passwort-Raten, Firmware 2.0+: ab 11 Fehlversuchen in
+    // 10 Minuten nimmt es nur noch selten Versuche an und antwortet sonst mit 429) – deshalb wenige Versuche mit
+    // langen Pausen. Erst nach AUTH_GRACE_SECONDS Ablehnung am Stück gilt das Passwort als falsch, danach wird
+    // seltener weiter versucht (heilt sich selbst, sobald das Gerät wieder annimmt).
+    private const AUTH_RETRY_STEPS = [30, 60, 120];
     private const AUTH_GRACE_SECONDS = 300;
     private const AUTH_RETRY_LATE_SECONDS = 300;
+    private const AUTH_LOCK_SECONDS = 330;   // Gerät sperrt Anmeldungen (429): so lange keinen Versuch mehr (Gerät: 5 min)
+    private const NONCE_BUSY_SECONDS = 10;   // Gerät hat gerade keinen Platz für eine neue Anmeldung (429 ohne Anmeldedaten)
     private const CONN_LOG_MAX = 40;        // Einträge im Verbindungsprotokoll
 
     public function Create()
@@ -50,6 +55,7 @@ class ShellyIRController extends IPSModule
         // Verbindungsprotokoll (übersteht Modul-Updates) und Merker, mit welchem Passwort die Anmeldung zuletzt ging
         $this->RegisterAttributeString('ConnLog', '[]');
         $this->RegisterAttributeString('GoodPass', '');
+        $this->RegisterAttributeString('GoodNc', '');   // Schreibweise von nc, mit der die Anmeldung zuletzt ging (hex/num)
 
         $this->RegisterTimer('Connect', 0, 'IPS_RequestAction($_IPS["TARGET"], "Connect", "");');
         $this->RegisterTimer('KeepAlive', 0, 'IPS_RequestAction($_IPS["TARGET"], "KeepAlive", "");');
@@ -182,6 +188,7 @@ class ShellyIRController extends IPSModule
             case 'Reload':
                 $this->SetTimerInterval('Reload', 0);
                 $this->LoadInventory();
+                $this->LogUptime();
                 break;
             case 'ClearLog':
                 $this->WriteAttributeString('ConnLog', '[]');
@@ -242,6 +249,10 @@ class ShellyIRController extends IPSModule
                     return $this->Translate('The device is password protected – please enter the password.');
                 case 'auth_wrong':
                     return $this->Translate('The device rejected the password.');
+                case 'locked':
+                    return $this->Translate('The device blocks logins for now (too many failed attempts). Please wait 5 minutes or restart the device.');
+                case 'busy':
+                    return $this->Translate('The device is busy – please try again in a few seconds.');
             }
             return $this->T('%s is a Shelly, but not an IR Controller (%s).', $host, (string) ($info['result']['model'] ?? '?'));
         }
@@ -549,6 +560,14 @@ class ShellyIRController extends IPSModule
         if ($this->Host() === '') {
             return;
         }
+        $wait = $this->LockRemaining();
+        if ($wait > 0) {
+            // Gerät sperrt Anmeldungen: ein Versuch jetzt würde die Sperre nur verlängern
+            $this->ConnLog($this->T('Device still blocks logins – next attempt at %s', date('H:i', time() + $wait)));
+            $this->SetStatusIfChanged(self::STATUS_LOCKED);
+            $this->SetTimerInterval('Connect', $wait * 1000);
+            return;
+        }
         if (!$this->HasActiveParent()) {
             $this->PrepareParent();
             // Ist der Client Socket danach verbunden, meldet er das (IM_CHANGESTATUS) – sonst später neu versuchen
@@ -686,14 +705,23 @@ class ShellyIRController extends IPSModule
             $code = (int) ($message['error']['code'] ?? 0);
             $this->SendDebug('Antwort ' . $id, self::Shorten($raw), 0);
             $this->ConnLog($this->T('Answer %d: error %d', $id, $code));
-            if ($code === 401 && $id === 1) {
-                $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''), false);
-            } elseif ($code === 401 && $id === 2) {
-                // Zweite Schreibweise versuchen (nc als Zahl wie bei älterer Firmware), bevor „Passwort falsch“ gemeldet wird
-                $this->AnswerWebSocketChallenge((string) ($message['error']['message'] ?? ''), true);
-            } elseif ($code === 401) {
+            $challenge = (string) ($message['error']['message'] ?? '');
+            if ($code === 429 && ($id === 1 || $id === 2 || $id === 4)) {
+                $this->LoginThrottled($id === 1);
+            } elseif ($code === 401 && $id === 1) {
+                // Zuerst die Schreibweise, mit der es zuletzt ging (an der Anlage 17.12.2026: nur nc als Zahl) –
+                // jeder abgelehnte Versuch zählt beim Gerät als Fehlversuch
+                $this->SetBuffer('LoginTries', '1');
+                $this->AnswerWebSocketChallenge($challenge, $this->ReadAttributeString('GoodNc') === 'num');
+            } elseif ($code === 401 && ($id === 2 || $id === 4) && $this->GetBuffer('LoginTries') === '1') {
+                // Andere Schreibweise versuchen, bevor die Anmeldung als abgelehnt gilt
+                $this->SetBuffer('LoginTries', '2');
+                $this->AnswerWebSocketChallenge($challenge, $id === 2);
+            } elseif ($code === 401 && ($id === 2 || $id === 4)) {
                 $this->LoginRejected();
             }
+            // 401 auf andere Anfragen (z. B. geschützte Methode ohne Anmeldedaten) ist keine abgelehnte Anmeldung
+            // – die Verbindung bleibt (Build 23 baute sie dann neu auf und sammelte so Fehlversuche bis zur Sperre)
             return;
         }
         if ($id === 1 || $id === 2 || $id === 4) {
@@ -702,17 +730,28 @@ class ShellyIRController extends IPSModule
             $this->SetBuffer('WSPass', $this->PasswordHash());
             $this->SetBuffer('AuthRetry', '');
             $this->SetBuffer('AuthSince', '');
+            $wasLocked = $this->GetBuffer('AuthLockUntil') !== '';
+            $this->SetBuffer('AuthLockUntil', '');
+            if ($wasLocked) {
+                $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
+            }
             $this->ConnLog($this->T('Logged in (answer %d)', $id));
             if ($this->ReadAttributeString('GoodPass') !== $this->PasswordHash()) {
                 $this->WriteAttributeString('GoodPass', $this->PasswordHash());
             }
+            $goodNc = $id === 4 ? 'num' : 'hex';
+            if ($id !== 1 && $this->ReadAttributeString('GoodNc') !== $goodNc) {
+                $this->WriteAttributeString('GoodNc', $goodNc);
+            }
             $this->SendDebug('Verbunden', self::Shorten($raw), 0);
             $this->SendDeviceInfoRequest();
-            // Laufzeit des Geräts ins Protokoll: zeigt, ob eine Störung von einem Neustart des Geräts kam
-            $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode(['id' => 5, 'src' => $this->Source(), 'method' => 'Sys.GetStatus'])));
-            $wasDown = $this->GetBuffer('DownLogged') !== '' || $this->GetBuffer('AuthLogged') !== '';
+            // Laufzeit des Geräts ins Protokoll (per HTTP beim Lesen der Fernbedienungen): zeigt, ob eine Störung von
+            // einem Neustart des Geräts kam. Nicht über den WebSocket – dort bräuchte jede geschützte Anfrage Anmeldedaten.
+            $this->SetBuffer('UptimePending', '1');
+            $wasDown = $this->GetBuffer('DownLogged') !== '' || $this->GetBuffer('AuthLogged') !== '' || $this->GetBuffer('LockLogged') !== '';
             $this->SetBuffer('DownLogged', '');
             $this->SetBuffer('AuthLogged', '');
+            $this->SetBuffer('LockLogged', '');
             $this->SetStatusIfChanged(IS_ACTIVE);
             if ($wasDown) {
                 $this->LogMessage($this->T('Connected to %s again', $this->DeviceLabel()), KL_NOTIFY);
@@ -727,8 +766,18 @@ class ShellyIRController extends IPSModule
                 $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
             }
         }
-        if ($id === 5 && isset($message['result']['uptime'])) {
-            $this->ConnLog($this->T('Device running for %s', self::Duration((int) $message['result']['uptime'])));
+    }
+
+    /** Einmal nach jeder Anmeldung: Laufzeit des Geräts ins Verbindungsprotokoll. */
+    private function LogUptime(): void
+    {
+        if ($this->GetBuffer('UptimePending') === '') {
+            return;
+        }
+        $this->SetBuffer('UptimePending', '');
+        $res = $this->Rpc('Sys.GetStatus');
+        if ($res['ok'] && isset($res['result']['uptime'])) {
+            $this->ConnLog($this->T('Device running for %s', self::Duration((int) $res['result']['uptime'])));
         }
     }
 
@@ -757,7 +806,7 @@ class ShellyIRController extends IPSModule
      */
     private function LoginRejected(): void
     {
-        if ($this->ReadAttributeString('GoodPass') !== $this->PasswordHash()) {
+        if (!$this->PasswordKnownGood()) {
             $this->ConnLog($this->Translate('Login rejected – password wrong?'));
             $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
             $this->LogOnce('auth', $this->Translate('Device rejected the password'), KL_ERROR);
@@ -785,6 +834,51 @@ class ShellyIRController extends IPSModule
         $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
         $this->LogOnce('auth', $this->T('Device has been rejecting the password for %d minutes – was it changed on the device?', intdiv($elapsed, 60)), KL_ERROR);
         $this->SetTimerInterval('Connect', self::AUTH_RETRY_LATE_SECONDS * 1000);
+    }
+
+    /** Ging die Anmeldung mit dem eingetragenen Passwort schon einmal? */
+    private function PasswordKnownGood(): bool
+    {
+        return $this->ReadAttributeString('GoodPass') === $this->PasswordHash();
+    }
+
+    /**
+     * Das Gerät antwortet mit 429 (Firmware 2.0+, an der Anlage 17.12.2026 gesehen):
+     * - auf die Anmeldung mit Passwort: Schutz gegen Passwort-Raten nach vielen Fehlversuchen. Jeder weitere Versuch
+     *   vor Ablauf der Sperre verlängert sie nur – deshalb AUTH_LOCK_SECONDS gar nichts mehr versuchen, auch nicht per
+     *   HTTP oder nach „Änderungen übernehmen“. Ein Neustart des Geräts hebt die Sperre auf.
+     * - auf die erste Anfrage ohne Passwort: Gerät hat gerade keinen Platz für eine neue Anmeldung, kurz warten.
+     * Beides ist kein falsches Passwort.
+     */
+    private function LoginThrottled(bool $nonceBusy): void
+    {
+        $this->ResetConnection();
+        $this->SetBuffer('FreshTCP', '');
+        if ($nonceBusy) {
+            $this->ConnLog($this->T('Device busy (too many open logins) – new attempt in %d s', self::NONCE_BUSY_SECONDS));
+            $this->SetStatusIfChanged(self::STATUS_CONNECTING);
+            $this->SetTimerInterval('Connect', self::NONCE_BUSY_SECONDS * 1000);
+            return;
+        }
+        $this->LockLogins();
+        $this->SetTimerInterval('Connect', self::AUTH_LOCK_SECONDS * 1000);
+    }
+
+    /** Sperre des Geräts merken, melden (einmal) und anzeigen. */
+    private function LockLogins(): void
+    {
+        $until = time() + self::AUTH_LOCK_SECONDS;
+        $this->SetBuffer('AuthLockUntil', (string) $until);
+        $this->ConnLog($this->T('Device blocks logins for now (too many failed attempts) – next attempt at %s', date('H:i', $until)));
+        $this->SetStatusIfChanged(self::STATUS_LOCKED);
+        $this->LogOnce('lock', $this->T('%s blocks logins for now (too many failed attempts) – next attempt at %s. Restarting the device lifts the block.', $this->DeviceLabel(), date('H:i', $until)), KL_WARNING);
+        $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
+    }
+
+    /** Sekunden, die die Sperre des Geräts noch läuft (0 = keine Sperre). */
+    private function LockRemaining(): int
+    {
+        return max(0, (int) $this->GetBuffer('AuthLockUntil') - time());
     }
 
     /** Eintrag ins Verbindungsprotokoll (Formular des Controllers) und ins Debug. Passwörter stehen nie darin. */
@@ -1167,7 +1261,14 @@ class ShellyIRController extends IPSModule
      */
     private function Rpc(string $method, array $params = [], int $timeout = 5): array
     {
-        return $this->RpcTo($this->Host(), $this->ReadPropertyString('Password'), $method, $params, $timeout);
+        if ($this->LockRemaining() > 0) {
+            return ['ok' => false, 'result' => null, 'err' => 'locked', 'msg' => ''];   // nicht anfragen: verlängert die Sperre
+        }
+        $res = $this->RpcTo($this->Host(), $this->ReadPropertyString('Password'), $method, $params, $timeout);
+        if ($res['err'] === 'locked') {
+            $this->LockLogins();
+        }
+        return $res;
     }
 
     /** @return array{ok:bool,result:mixed,err:string,msg:string} */
@@ -1183,6 +1284,9 @@ class ShellyIRController extends IPSModule
         $url = 'http://' . $host . '/rpc';
         $body = (string) json_encode($frame);
         $res = $this->HttpPost($url, $body, [], $timeout);
+        if ($res['code'] === 429) {
+            return ['ok' => false, 'result' => null, 'err' => 'busy', 'msg' => ''];
+        }
         if ($res['code'] === 401) {
             if ($password === '') {
                 return ['ok' => false, 'result' => null, 'err' => 'auth_missing', 'msg' => ''];
@@ -1192,6 +1296,9 @@ class ShellyIRController extends IPSModule
                 return ['ok' => false, 'result' => null, 'err' => 'rpc', 'msg' => 'unknown login method'];
             }
             $res = $this->HttpPost($url, $body, ['Authorization: ' . $header], $timeout);
+            if ($res['code'] === 429) {
+                return ['ok' => false, 'result' => null, 'err' => 'locked', 'msg' => ''];
+            }
             if ($res['code'] === 401) {
                 return ['ok' => false, 'result' => null, 'err' => 'auth_wrong', 'msg' => ''];
             }
@@ -1265,6 +1372,10 @@ class ShellyIRController extends IPSModule
                 return $this->Translate('password missing');
             case 'auth_wrong':
                 return $this->Translate('password wrong');
+            case 'locked':
+                return $this->Translate('device blocks logins for now (too many failed attempts)');
+            case 'busy':
+                return $this->Translate('device busy, please try again shortly');
             case 'config':
                 return $this->Translate('no address entered');
         }
@@ -1285,6 +1396,10 @@ class ShellyIRController extends IPSModule
             $parts[] = $this->T('Firmware %s', (string) ($info['ver'] ?? '?'));
         }
         $parts[] = $this->InventoryText();
+        $wait = $this->LockRemaining();
+        if ($wait > 0) {
+            $parts[] = $this->T('logins blocked by the device until %s', date('H:i', time() + $wait));
+        }
         return implode(' · ', $parts);
     }
 

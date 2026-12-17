@@ -81,7 +81,17 @@
       "Show as text": "Als Text anzeigen",
       "Download": "Herunterladen",
       "To pass it on: „Show as text“ and copy from the window, or download it as a text file.": "Zum Weitergeben: „Als Text anzeigen“ und aus dem Fenster kopieren, oder als Textdatei herunterladen.",
-      "Controller %d · %s · status %d": "Controller %d · %s · Status %d"
+      "Controller %d · %s · status %d": "Controller %d · %s · Status %d",
+      "Device blocks logins for now (too many failed attempts)": "Gerät sperrt Anmeldungen vorübergehend (zu viele Fehlversuche)",
+      "Device busy (too many open logins) – new attempt in %d s": "Gerät ausgelastet (zu viele offene Anmeldungen) – neuer Versuch in %d s",
+      "Device blocks logins for now (too many failed attempts) – next attempt at %s": "Gerät sperrt Anmeldungen vorübergehend (zu viele Fehlversuche) – nächster Versuch um %s",
+      "%s blocks logins for now (too many failed attempts) – next attempt at %s. Restarting the device lifts the block.": "%s sperrt Anmeldungen vorübergehend (zu viele Fehlversuche) – nächster Versuch um %s. Ein Neustart des Geräts hebt die Sperre auf.",
+      "Device still blocks logins – next attempt at %s": "Gerät sperrt Anmeldungen noch – nächster Versuch um %s",
+      "device blocks logins for now (too many failed attempts)": "Gerät sperrt Anmeldungen vorübergehend (zu viele Fehlversuche)",
+      "device busy, please try again shortly": "Gerät ausgelastet, bitte gleich noch einmal versuchen",
+      "The device blocks logins for now (too many failed attempts). Please wait 5 minutes or restart the device.": "Das Gerät sperrt Anmeldungen vorübergehend (zu viele Fehlversuche). Bitte 5 Minuten warten oder das Gerät neu starten.",
+      "The device is busy – please try again in a few seconds.": "Das Gerät ist ausgelastet – bitte in ein paar Sekunden noch einmal versuchen.",
+      "logins blocked by the device until %s": "Anmeldung vom Gerät gesperrt bis %s"
     }
   }
 }

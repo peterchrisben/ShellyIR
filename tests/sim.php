@@ -66,8 +66,11 @@ final class FakeShelly
     public static array $stored = [];
     public static array $notIr = ['192.168.2.60'];
 
+    public static int $httpCount = 0;
+
     public static function Http(string $url, string $body, array $headers): array
     {
+        self::$httpCount++;
         self::$requests++;
         $host = (string) parse_url($url, PHP_URL_HOST);
         if (in_array($host, self::$offline, true)) {
@@ -119,6 +122,8 @@ final class FakeShelly
                 $offset = (int) ($req['params']['offset'] ?? 0);
                 $page = array_slice(self::$components, $offset, 4);
                 return ['code' => 200, 'auth' => '', 'body' => json_encode(['id' => 1, 'result' => ['components' => $page, 'cfg_rev' => 55, 'offset' => $offset, 'total' => count(self::$components)]])];
+            case 'Sys.GetStatus':
+                return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"result":{"uptime":7384,"time":"01:02"}}'];
             case 'IRCode.Emit':
                 self::$emitted[] = (int) $req['params']['id'];
                 return ['code' => 200, 'auth' => '', 'body' => '{"id":1,"result":null}'];
@@ -335,7 +340,7 @@ $c = count(Stub::$instances[$ctl]->sentToChildren);
 Stub::FireTimer($ctl, 'Reload');
 $inv = json_decode(Stub::$instances[$ctl]->ForwardData(json_encode(['Function' => 'GetInventory'])), true)['Inventory'];
 check('2 Fernbedienungen, 39 Tasten', count($inv['devices']) === 2 && count($inv['codes']) === 39, count($inv['devices']) . '/' . count($inv['codes']));
-check('11 Seiten à 4 gelesen', FakeShelly::$requests === 11, (string) FakeShelly::$requests);
+check('11 Seiten à 4 gelesen (+ 1 Abfrage Laufzeit)', FakeShelly::$requests === 12, (string) FakeShelly::$requests);
 check('Protokoll LG Power', $inv['codes']['200']['protocol'] === 'NEC 04 / 08');
 check('Protokoll Waipu Power', $inv['codes']['235']['protocol'] === 'NEC 00BF / 0D');
 $inventoryMsgs = fn (int $from) => count(array_filter(array_slice(Stub::$instances[$ctl]->sentToChildren, $from), fn ($j) => str_contains($j, '"Event":"inventory"')));
@@ -580,8 +585,8 @@ $src2 = (function () { return $this->GetBuffer('Src'); })->call(Stub::$instances
 check('Eigene Absenderkennung je Verbindung', $src2 !== '' && $src2 !== $src1 && str_starts_with($src2, 'symcon-shellyir-' . $ctl2 . '-'));
 $logBefore = count(Stub::$log);
 $reject();
-check('Abgelehnt trotz bekanntem Passwort: kein Rot, kein Fehler, neuer Versuch in 5 s', Stub::$objects[$ctl2]['status'] === 203
-    && !preg_grep('/ERROR/', array_slice(Stub::$log, $logBefore)) && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 5000);
+check('Abgelehnt trotz bekanntem Passwort: kein Rot, kein Fehler, neuer Versuch in 30 s', Stub::$objects[$ctl2]['status'] === 203
+    && !preg_grep('/ERROR/', array_slice(Stub::$log, $logBefore)) && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 30000);
 connect($ctl2);
 feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
 feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
@@ -605,7 +610,7 @@ for ($i = 0; $i < 7; $i++) {
     $reject();
     $waits[] = Stub::$instances[$ctl2]->__timers()['Connect']['interval'] / 1000;
 }
-check('Wiederholte Ablehnung: wachsende Pausen, weiter „verbindet“, kein Fehler', $waits === [5, 10, 20, 30, 60, 60, 60]
+check('Wiederholte Ablehnung: wachsende Pausen, weiter „verbindet“, kein Fehler', $waits === [30, 60, 120, 120, 120, 120, 120]
     && Stub::$objects[$ctl2]['status'] === 203 && !preg_grep('/ERROR/', array_slice(Stub::$log, $logBefore)), json_encode($waits));
 (function () {
     $this->SetBuffer('AuthSince', (string) (time() - 301));
@@ -626,8 +631,8 @@ feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
 $log = implode("\n", array_slice(Stub::$log, $logBefore));
 check('Gerät nimmt wieder an: aktiv, „wieder verbunden“ (lila)', Stub::$objects[$ctl2]['status'] === 102 && str_contains($log, '[NOTIFY]'), $log);
 $methods = array_map(fn ($f) => $f['json']['method'] ?? '', sentFrames($ctl2, $n));
-check('Nach der Anmeldung: Laufzeit des Geräts abgefragt', in_array('Sys.GetStatus', $methods, true), json_encode($methods));
-feed($ctl2, FakeShelly::Frame('{"id":5,"result":{"uptime":7384,"time":"01:02"}}'));
+check('Über den WebSocket nur Anmeldung und Geräteangaben (keine geschützte Anfrage ohne Anmeldedaten)', !in_array('Sys.GetStatus', $methods, true), json_encode($methods));
+Stub::FireTimer($ctl2, 'Reload');
 $rows = json_decode(Stub::$instances[$ctl2]->__formFields()['ConnLog']['values'] ?? '[]', true);
 check('Laufzeit im Verbindungsprotokoll', preg_match('/(Gerät läuft seit|Device running for) 2 h 03 min/', $rows[0]['Event']) === 1, $rows[0]['Event'] ?? '');
 (function () {
@@ -636,11 +641,104 @@ check('Laufzeit im Verbindungsprotokoll', preg_match('/(Gerät läuft seit|Devic
 IPS_ApplyChanges($ctl2);
 connect($ctl2);
 $reject();
-check('Nach erfolgreicher Anmeldung beginnt die Zählung neu (5 s)', Stub::$objects[$ctl2]['status'] === 203
-    && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 5000);
+check('Nach erfolgreicher Anmeldung beginnt die Zählung neu (30 s)', Stub::$objects[$ctl2]['status'] === 203
+    && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 30000);
+
+echo "11a Gerät nimmt nur nc als Zahl an (an der Anlage 17.12.2026)\n";
+// Gerät wertet die Anmeldung wie ein echtes aus: Antwort 2 (nc als Text) abgelehnt, Antwort 4 (nc als Zahl) angenommen
+$answer = function (array $frame) use ($ctl2, $challenge): void {
+    $auth = $frame['json']['auth'] ?? null;
+    $ok = is_array($auth) && is_int($auth['nc']) && FakeShelly::WsAuthOk($auth);
+    feed($ctl2, FakeShelly::Frame(json_encode($ok ? ['id' => $frame['json']['id'], 'result' => []]
+        : ['id' => $frame['json']['id'], 'error' => ['code' => 401, 'message' => $challenge]])));
+};
+$login = function () use ($ctl2, $challenge, $answer): array {
+    connect($ctl2);
+    $n = count(Stub::$instances[$ctl2]->sentToParent);
+    feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+    $ids = [];
+    for ($i = 0; $i < 3; $i++) {
+        $frames = array_values(array_filter(sentFrames($ctl2, $n), fn ($f) => isset($f['json']['auth'])));
+        if (count($frames) === count($ids)) {
+            break;
+        }
+        $frame = $frames[count($ids)];
+        $ids[] = $frame['json']['id'];
+        $answer($frame);
+    }
+    return $ids;
+};
+(function () {
+    $this->SetBuffer('WSPass', '');
+    $this->SetBuffer('AuthRetry', '');
+    $this->SetBuffer('AuthSince', '');
+    $this->WriteAttributeString('GoodNc', '');
+})->call(Stub::$instances[$ctl2]);
+IPS_ApplyChanges($ctl2);
+$ids = $login();
+check('Erste Anmeldung: Schreibweise 2 abgelehnt, 4 angenommen', $ids === [2, 4] && Stub::$objects[$ctl2]['status'] === 102, json_encode($ids));
+check('Schreibweise gemerkt', Stub::$instances[$ctl2]->__attrs()['GoodNc'] === 'num');
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 5, 'error' => ['code' => 401, 'message' => $challenge]])));
+check('401 auf eine andere Anfrage: Verbindung bleibt (Build 23: Neuaufbau in Schleife)', Stub::$objects[$ctl2]['status'] === 102
+    && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 0);
+(function () {
+    $this->SetBuffer('WSPass', '');
+})->call(Stub::$instances[$ctl2]);
+IPS_ApplyChanges($ctl2);
+$ids = $login();
+check('Nächste Anmeldung: gleich die richtige Schreibweise, kein Fehlversuch', $ids === [4] && Stub::$objects[$ctl2]['status'] === 102, json_encode($ids));
+
+echo "11b Gerät sperrt Anmeldungen (429)\n";
+// An der Anlage 17.12.2026: Antwort 2 = Fehler 429, Modul blieb danach hängen
+(function () {
+    $this->SetBuffer('WSPass', '');
+})->call(Stub::$instances[$ctl2]);
+IPS_ApplyChanges($ctl2);
+connect($ctl2);
+$logBefore = count(Stub::$log);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 4, 'error' => ['code' => 429, 'message' => 'Too Many Requests']])));
+$log = implode("\n", array_slice(Stub::$log, $logBefore));
+check('429: Status „Gerät sperrt Anmeldungen“, Warnung, nächster Versuch in 5,5 min', Stub::$objects[$ctl2]['status'] === 204
+    && str_contains($log, '[WARNING]') && !str_contains($log, '[ERROR]') && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 330000, $log);
+check('Überblick zeigt die Sperre', preg_match('/(gesperrt bis|blocked by the device until) \d\d:\d\d/', Stub::$instances[$ctl2]->__formFields()['Overview']['caption'] ?? '') === 1);
+$n = count(Stub::$instances[$ctl2]->sentToParent);
+IPS_ApplyChanges($ctl2);
+Stub::FireTimer($ctl2, 'Connect');
+Stub::FireTimer($ctl2, 'Connect');
+check('„Änderungen übernehmen“ während der Sperre: kein neuer Versuch, wartet weiter', sentFrames($ctl2, $n) === []
+    && Stub::$objects[$ctl2]['status'] === 204 && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] > 300000);
+$http = FakeShelly::$httpCount;
+check('Senden während der Sperre: Gerät wird nicht angefragt', SIR_SendCode($ctl2, 235) === false && FakeShelly::$httpCount === $http);
+(function () {
+    $this->SetBuffer('AuthLockUntil', (string) (time() - 1));
+})->call(Stub::$instances[$ctl2]);
+connect($ctl2);
+$logBefore = count(Stub::$log);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+feed($ctl2, FakeShelly::Frame('{"id":4,"result":{}}'));
+$log = implode("\n", array_slice(Stub::$log, $logBefore));
+check('Sperre vorbei: angemeldet, „wieder verbunden“ (lila)', Stub::$objects[$ctl2]['status'] === 102 && str_contains($log, '[NOTIFY]'), $log);
+check('Überblick ohne Sperre', preg_match('/(gesperrt|blocked)/', Stub::$instances[$ctl2]->__formFields()['Overview']['caption'] ?? '') === 0);
+(function () {
+    $this->SetBuffer('WSPass', '');
+})->call(Stub::$instances[$ctl2]);
+IPS_ApplyChanges($ctl2);
+connect($ctl2);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 429, 'message' => 'Too Many Requests']])));
+check('429 ohne Anmeldedaten (Gerät ausgelastet): kurz warten, keine Sperre', Stub::$objects[$ctl2]['status'] === 203
+    && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 10000);
+connect($ctl2);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+feed($ctl2, FakeShelly::Frame('{"id":4,"result":{}}'));
+check('Danach wieder angemeldet', Stub::$objects[$ctl2]['status'] === 102);
+// weitere Prüfungen mit einem Gerät, das die Schreibweise 2 annimmt
+(function () {
+    $this->WriteAttributeString('GoodNc', '');
+})->call(Stub::$instances[$ctl2]);
 $txt = SIR_GetConnectionLog($ctl2);
 check('Protokoll als Text: Version, Controller, Einträge, älteste oben, ohne Passwort', str_starts_with($txt, 'ShellyIR ') && substr_count($txt, "\n") > 8
-    && !str_contains($txt, 'geheim') && (str_contains($txt, '(Antwort 2)') || str_contains($txt, '(answer 2)')));
+    && !str_contains($txt, 'geheim') && preg_match('/\((Antwort|answer) [24]\)/', $txt) === 1);
 $btn = array_values(array_filter($panel['items'][2]['items'] ?? [], fn ($b) => isset($b['download'])))[0] ?? null;
 check('Knopf „Herunterladen“ liefert Data-URL', $btn !== null && str_ends_with($btn['download'], '.txt') && str_contains($btn['onClick'], 'data:text/plain'));
 IPS_RequestAction($ctl2, 'ClearLog', 0);

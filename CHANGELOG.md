@@ -2,6 +2,15 @@
 
 ## Version 1.0
 
+### Build 24 (17.12.2026)
+
+#### Behoben
+- Controller: Sperrt der Shelly Anmeldungen nach vielen Fehlversuchen (Antwort 429, Schutz gegen Passwort-Raten ab Firmware 2.0), blieb die Instanz bisher hängen („verbindet“, rot) und kam von selbst nicht wieder. Jetzt: Status „Gerät sperrt Anmeldungen vorübergehend“, eine Warnung im Log, 5½ Minuten gar keine Versuche (auch nicht nach „Änderungen übernehmen“ oder beim Senden – jeder Versuch würde die Sperre verlängern), danach automatisch neu anmelden. Der Überblick zeigt, bis wann gesperrt ist.
+- Controller: Build 23 fragte nach der Anmeldung die Laufzeit des Geräts über den WebSocket ohne Anmeldedaten ab. Das Gerät antwortete mit 401, der Controller hielt das für eine abgelehnte Anmeldung und baute die Verbindung in einer Schleife neu auf – jede Runde ein Fehlversuch, bis das Gerät sperrte. Jetzt: 401 auf andere Anfragen beendet die Verbindung nicht mehr, die Laufzeit kommt per HTTP.
+- Controller: Der Controller merkt sich, welche Schreibweise der Anmeldung das Gerät annimmt (an der Anlage nur „nc als Zahl“), und versucht sie zuerst – eine normale Anmeldung kostet so keinen Fehlversuch mehr.
+- Controller: längere Pausen, wenn das Gerät ein bekanntes Passwort ablehnt (30 s, 1 min, dann alle 2 min) – weniger Fehlversuche, damit es gar nicht erst zur Sperre kommt.
+- Controller: Gerät kurz ausgelastet (429 vor der Anmeldung): nach 10 s neu versuchen.
+
 ### Build 23 (17.12.2026)
 
 #### Behoben

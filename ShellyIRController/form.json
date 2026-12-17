@@ -195,6 +195,11 @@
       "code": 203,
       "icon": "inactive",
       "caption": "Connecting …"
+    },
+    {
+      "code": 204,
+      "icon": "error",
+      "caption": "Device blocks logins for now (too many failed attempts)"
     }
   ]
 }
