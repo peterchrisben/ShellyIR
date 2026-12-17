@@ -29,8 +29,12 @@ class ShellyIRController extends IPSModule
     private const LEARN_TIMEOUT_MAX = 30;   // Anlernen: höchstens so lange (Sekunden) auf eine Taste warten
     private const FRAME_GAP_US = 60000;     // Pause, ab der ein Rohsignal als „nächste Wiederholung“ gilt (µs)
     private const TIMINGS_MAX = 1024;       // mehr Werte nimmt IRDevice.StoreCode nicht an
-    private const AUTH_RETRIES = 3;         // Anmeldung abgelehnt, obwohl das Passwort vorher ging: so oft neu versuchen
-    private const AUTH_RETRY_SECONDS = 5;
+    // Anmeldung abgelehnt, obwohl dasselbe Passwort vorher ging (z. B. Gerät startet gerade neu oder hat seine Uhr
+    // noch nicht gestellt): Pausen bis zum nächsten Versuch. Erst nach AUTH_GRACE_SECONDS Ablehnung am Stück gilt
+    // das Passwort als falsch, danach wird seltener weiter versucht (heilt sich selbst, sobald das Gerät wieder annimmt).
+    private const AUTH_RETRY_STEPS = [5, 10, 20, 30, 60];
+    private const AUTH_GRACE_SECONDS = 300;
+    private const AUTH_RETRY_LATE_SECONDS = 300;
     private const CONN_LOG_MAX = 40;        // Einträge im Verbindungsprotokoll
 
     public function Create()
@@ -91,6 +95,7 @@ class ShellyIRController extends IPSModule
         // Sonst (Passwort/Adresse geändert, Zustand unbekannt): Verbindung sauber neu öffnen und neu aufbauen
         $this->ConnLog($this->T('Apply changes: reconnect (state „%s“)', $this->GetBuffer('WSState')));
         $this->SetBuffer('AuthRetry', '');
+        $this->SetBuffer('AuthSince', '');
         $this->ResetConnection();
         $this->SetBuffer('FreshTCP', '');
         $this->ConnectSoon();
@@ -696,13 +701,16 @@ class ShellyIRController extends IPSModule
             $this->SetBuffer('Login', '');
             $this->SetBuffer('WSPass', $this->PasswordHash());
             $this->SetBuffer('AuthRetry', '');
+            $this->SetBuffer('AuthSince', '');
             $this->ConnLog($this->T('Logged in (answer %d)', $id));
             if ($this->ReadAttributeString('GoodPass') !== $this->PasswordHash()) {
                 $this->WriteAttributeString('GoodPass', $this->PasswordHash());
             }
             $this->SendDebug('Verbunden', self::Shorten($raw), 0);
             $this->SendDeviceInfoRequest();
-            $wasDown = $this->GetBuffer('DownLogged') !== '';
+            // Laufzeit des Geräts ins Protokoll: zeigt, ob eine Störung von einem Neustart des Geräts kam
+            $this->SendRaw(ShellyIRWebSocket::Encode((string) json_encode(['id' => 5, 'src' => $this->Source(), 'method' => 'Sys.GetStatus'])));
+            $wasDown = $this->GetBuffer('DownLogged') !== '' || $this->GetBuffer('AuthLogged') !== '';
             $this->SetBuffer('DownLogged', '');
             $this->SetBuffer('AuthLogged', '');
             $this->SetStatusIfChanged(IS_ACTIVE);
@@ -719,27 +727,64 @@ class ShellyIRController extends IPSModule
                 $this->UpdateFormField('Overview', 'caption', $this->OverviewText());
             }
         }
+        if ($id === 5 && isset($message['result']['uptime'])) {
+            $this->ConnLog($this->T('Device running for %s', self::Duration((int) $message['result']['uptime'])));
+        }
+    }
+
+    /** Dauer in Sekunden als kurzer Text („45 s“, „12 min“, „3 h 05 min“, „2 d 4 h“). */
+    private static function Duration(int $seconds): string
+    {
+        if ($seconds < 60) {
+            return $seconds . ' s';
+        }
+        if ($seconds < 3600) {
+            return intdiv($seconds, 60) . ' min';
+        }
+        if ($seconds < 86400) {
+            return sprintf('%d h %02d min', intdiv($seconds, 3600), intdiv($seconds % 3600, 60));
+        }
+        return sprintf('%d d %d h', intdiv($seconds, 86400), intdiv($seconds % 86400, 3600));
     }
 
     /**
-     * Beide Schreibweisen der Anmeldung abgelehnt. Ging dasselbe Passwort vorher schon, ist es kein falsches Passwort
-     * (an der Anlage nach Modul-Updates gesehen): mit frischer Verbindung neu versuchen, erst danach „Passwort falsch“.
+     * Beide Schreibweisen der Anmeldung abgelehnt. Ging dasselbe Passwort vorher schon, ist es meist kein falsches
+     * Passwort: Nach einer Störung (Gerät neu gestartet, WLAN weg) lehnt das Gerät die Anmeldung manchmal eine Weile
+     * ab (an der Anlage nachts gesehen, 17.12.2026: drei Versuche in 15 s reichten nicht). Deshalb mit wachsenden
+     * Pausen still weiter versuchen und erst nach AUTH_GRACE_SECONDS Ablehnung am Stück „Passwort falsch“ melden –
+     * auch danach weiter versuchen, damit die Verbindung von selbst wiederkommt.
+     * Ein Passwort, mit dem die Anmeldung noch nie ging (gerade eingetragen), ist sofort „falsch“.
      */
     private function LoginRejected(): void
     {
-        $retry = (int) $this->GetBuffer('AuthRetry');
-        if ($this->ReadAttributeString('GoodPass') === $this->PasswordHash() && $retry < self::AUTH_RETRIES) {
-            $this->SetBuffer('AuthRetry', (string) ($retry + 1));
-            $this->ConnLog($this->T('Login rejected although the password worked before – new attempt %d of %d in %d s', $retry + 1, self::AUTH_RETRIES, self::AUTH_RETRY_SECONDS));
-            $this->ResetConnection();
-            $this->SetBuffer('FreshTCP', '');
-            $this->SetStatusIfChanged(self::STATUS_CONNECTING);
-            $this->SetTimerInterval('Connect', self::AUTH_RETRY_SECONDS * 1000);
+        if ($this->ReadAttributeString('GoodPass') !== $this->PasswordHash()) {
+            $this->ConnLog($this->Translate('Login rejected – password wrong?'));
+            $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
+            $this->LogOnce('auth', $this->Translate('Device rejected the password'), KL_ERROR);
             return;
         }
-        $this->ConnLog($this->Translate('Login rejected – password wrong?'));
+        $now = time();
+        $since = (int) $this->GetBuffer('AuthSince');
+        if ($since <= 0) {
+            $since = $now;
+            $this->SetBuffer('AuthSince', (string) $since);
+        }
+        $retry = (int) $this->GetBuffer('AuthRetry');
+        $this->SetBuffer('AuthRetry', (string) ($retry + 1));
+        $this->ResetConnection();
+        $this->SetBuffer('FreshTCP', '');
+        $elapsed = $now - $since;
+        if ($elapsed < self::AUTH_GRACE_SECONDS) {
+            $wait = self::AUTH_RETRY_STEPS[min($retry, count(self::AUTH_RETRY_STEPS) - 1)];
+            $this->ConnLog($this->T('Login rejected although the password worked before (for %d s now) – new attempt in %d s', $elapsed, $wait));
+            $this->SetStatusIfChanged(self::STATUS_CONNECTING);
+            $this->SetTimerInterval('Connect', $wait * 1000);
+            return;
+        }
+        $this->ConnLog($this->T('Login rejected for %d min – password changed on the device? New attempt in %d min', intdiv($elapsed, 60), intdiv(self::AUTH_RETRY_LATE_SECONDS, 60)));
         $this->SetStatusIfChanged(self::STATUS_PASSWORD_WRONG);
-        $this->LogOnce('auth', $this->Translate('Device rejected the password'), KL_ERROR);
+        $this->LogOnce('auth', $this->T('Device has been rejecting the password for %d minutes – was it changed on the device?', intdiv($elapsed, 60)), KL_ERROR);
+        $this->SetTimerInterval('Connect', self::AUTH_RETRY_LATE_SECONDS * 1000);
     }
 
     /** Eintrag ins Verbindungsprotokoll (Formular des Controllers) und ins Debug. Passwörter stehen nie darin. */

@@ -597,11 +597,47 @@ check('Protokoll im Formular', $panel !== null && count($panel['items'][0]['valu
     $this->SetBuffer('WSPass', '');
 })->call(Stub::$instances[$ctl2]);
 IPS_ApplyChanges($ctl2);
-for ($i = 0; $i < 4; $i++) {
+// Nachts an der Anlage (17.12.2026): Gerät lehnte nach einer Störung länger als 15 s ab → still weiter versuchen
+$logBefore = count(Stub::$log);
+$waits = [];
+for ($i = 0; $i < 7; $i++) {
     connect($ctl2);
     $reject();
+    $waits[] = Stub::$instances[$ctl2]->__timers()['Connect']['interval'] / 1000;
 }
-check('Nach 3 Versuchen: „Passwort falsch“', Stub::$objects[$ctl2]['status'] === 202);
+check('Wiederholte Ablehnung: wachsende Pausen, weiter „verbindet“, kein Fehler', $waits === [5, 10, 20, 30, 60, 60, 60]
+    && Stub::$objects[$ctl2]['status'] === 203 && !preg_grep('/ERROR/', array_slice(Stub::$log, $logBefore)), json_encode($waits));
+(function () {
+    $this->SetBuffer('AuthSince', (string) (time() - 301));
+})->call(Stub::$instances[$ctl2]);
+connect($ctl2);
+$reject();
+$log = implode("\n", array_slice(Stub::$log, $logBefore));
+check('Nach 5 Minuten Ablehnung: „Passwort falsch“, Fehler einmal, alle 5 min weiter versuchen', Stub::$objects[$ctl2]['status'] === 202
+    && substr_count($log, '[ERROR]') === 1 && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 300000, $log);
+connect($ctl2);
+$reject();
+check('Fehler nicht wiederholt', substr_count(implode("\n", array_slice(Stub::$log, $logBefore)), '[ERROR]') === 1);
+connect($ctl2);
+$logBefore = count(Stub::$log);
+$n = count(Stub::$instances[$ctl2]->sentToParent);
+feed($ctl2, FakeShelly::Frame(json_encode(['id' => 1, 'error' => ['code' => 401, 'message' => $challenge]])));
+feed($ctl2, FakeShelly::Frame('{"id":2,"result":{}}'));
+$log = implode("\n", array_slice(Stub::$log, $logBefore));
+check('Gerät nimmt wieder an: aktiv, „wieder verbunden“ (lila)', Stub::$objects[$ctl2]['status'] === 102 && str_contains($log, '[NOTIFY]'), $log);
+$methods = array_map(fn ($f) => $f['json']['method'] ?? '', sentFrames($ctl2, $n));
+check('Nach der Anmeldung: Laufzeit des Geräts abgefragt', in_array('Sys.GetStatus', $methods, true), json_encode($methods));
+feed($ctl2, FakeShelly::Frame('{"id":5,"result":{"uptime":7384,"time":"01:02"}}'));
+$rows = json_decode(Stub::$instances[$ctl2]->__formFields()['ConnLog']['values'] ?? '[]', true);
+check('Laufzeit im Verbindungsprotokoll', preg_match('/(Gerät läuft seit|Device running for) 2 h 03 min/', $rows[0]['Event']) === 1, $rows[0]['Event'] ?? '');
+(function () {
+    $this->SetBuffer('WSPass', '');
+})->call(Stub::$instances[$ctl2]);
+IPS_ApplyChanges($ctl2);
+connect($ctl2);
+$reject();
+check('Nach erfolgreicher Anmeldung beginnt die Zählung neu (5 s)', Stub::$objects[$ctl2]['status'] === 203
+    && Stub::$instances[$ctl2]->__timers()['Connect']['interval'] === 5000);
 $txt = SIR_GetConnectionLog($ctl2);
 check('Protokoll als Text: Version, Controller, Einträge, älteste oben, ohne Passwort', str_starts_with($txt, 'ShellyIR ') && substr_count($txt, "\n") > 8
     && !str_contains($txt, 'geheim') && (str_contains($txt, '(Antwort 2)') || str_contains($txt, '(answer 2)')));

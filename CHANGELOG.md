@@ -2,6 +2,14 @@
 
 ## Version 1.0
 
+### Build 23 (17.12.2026)
+
+#### Behoben
+- Controller: Nach einer Störung (Gerät neu gestartet, WLAN kurz weg) lehnt der Shelly die Anmeldung manchmal eine Weile ab. Bisher gab es nach drei Versuchen in 15 s schon „Gerät lehnt das Passwort ab“ (rot). Jetzt versucht der Controller mit wachsenden Pausen (5, 10, 20, 30, dann alle 60 s) still weiter und meldet erst nach 5 Minuten Ablehnung am Stück einen Fehler – und versucht auch danach alle 5 Minuten weiter, sodass die Verbindung von selbst wiederkommt („wieder verbunden“, lila).
+
+#### Neu
+- Verbindungsprotokoll: nach jeder Anmeldung die Laufzeit des Geräts („Gerät läuft seit …“) – zeigt, ob eine Störung von einem Neustart des Geräts kam.
+
 ### Build 22 (13.12.2026)
 
 #### Geändert

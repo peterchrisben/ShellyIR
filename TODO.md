@@ -24,6 +24,8 @@
 
 | Makros | Konfigurator → Neues Makro „Kino“; Schritte: IR-Taste (2 Fernbedienungen), Warten 3 s, Licht ein, Skript; Einfügen vor Schritt 1; Übernehmen; „Jetzt ausführen“ (Reihenfolge, Pausen, Status); zweimal schnell starten → zweiter ignoriert; Taste → „Makro starten“; Papierkorb + Verwerfen (Build 17) | sofort | offen |
 
+| Passwort nach Störung | Gerät kurz vom Strom (oder nachts abwarten): keine rote Meldung „Gerät lehnt das Passwort ab“ mehr; im Verbindungsprotokoll ggf. „Anmeldung abgelehnt … neuer Versuch in …“, dann „Angemeldet“ und „Gerät läuft seit …“ (Build 23) | bei nächster Störung | offen |
+
 | Makro-Bearbeitung | Pause zwischen Schritten 1 s, neuer Schritt bekommt 1 s; Schritt per Drag & Drop verschieben → Übernehmen → Reihenfolge beim Ausführen; Bearbeiten-Symbol: Taste, Variable/Wert, Pause ändern; Konfigurator zeigt Makros (Build 18) | sofort | offen |
 
 ## Ideen für die nächsten Builds
@@ -35,3 +37,4 @@
 - Unbekannte Tasten am Controller als Variable (dekodierter Code).
 - Fernbedienungs-Kachel im Stil der Weboberfläche (Layout aus `function`).
 - Klimaanlage als eigenes Gerät (Modus, Temperatur, Lüfter).
+- RGBW-LED des Geräts (`IR_UI.SetConfig`): je Anlass (Anlernen, gespeichert, Zeitüberschreitung, gesendet) ein/aus, Farbe, Helligkeit im Controller-Formular; Variable „LED beim Senden“ für einen Nachtmodus. Freie Steuerung der LED bietet das Gerät nicht.
